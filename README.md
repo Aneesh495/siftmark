@@ -150,3 +150,62 @@ Receipts can contain original operational records; keep them private unless
 the data is explicitly suitable for sharing. Hashes bind the captured input
 snapshots; the evaluator fingerprints are checked before and after execution,
 not a remote attestation or protection from an adversarial local process.
+
+### Explicit review policy (optional)
+
+A version-one local JSON policy must define a nonnegative integer budget
+for each exception status (`ambiguous`, `changed`, `group-mismatch`,
+`left-only`, `right-only`) and an absolute discrepancy budget in minor
+units for each observed currency. For example:
+
+```sh
+.build/nu --no-config-file siftmark.nu fixtures/invoices.json \
+  fixtures/settlements.json --policy fixtures/policy-review.json
+# This fixture intentionally exits 3, with a complete review report.
+```
+
+The policy compares **cumulative absolute differences** per currency, not
+a signed net that could conceal opposite discrepancies. It counts only
+unambiguous comparable records or, explicitly with `--grouped`, comparable
+group totals. Missing and ambiguous groups have no measured difference;
+their status budgets control whether they are allowed. A zero matched
+amount is still measured. All observed currencies must be configured,
+even if they have no measured groups; an unconfigured currency denies the
+policy. Unused configured currencies do not affect a decision. Currency
+codes are uppercase three-letter tokens, not a claim of ISO registration.
+
+The result is `{report, policy}` with the original report, status counts,
+policy budgets, separate measured/unmeasured group counts by currency,
+and structured violations. If the absolute total exceeds the currency
+budget, the report names the first group that exceeds it and leaves the
+total unknown rather than risk overflowing a signed 64-bit quantity.
+An entirely unmeasured currency also has a null total, distinguished by
+`within_budget: null` and its comparable/unmeasured counts. A measured
+zero has total zero. Grouped reconciliation still rejects unrepresentable
+group totals or signed differences as malformed evidence; strict policy
+comparison can identify a nonrepresentable difference as exceeding any
+representable absolute budget.
+
+No policy leaves the existing JSON array untouched. A valid allowed policy
+exits 0, a valid denial exits 3 with the complete report, and malformed
+evidence or a verification mismatch exits 2 without partial JSON.
+Command-line parser errors are reported by Nushell itself.
+
+A policy receipt has format `siftmark-policy-receipt-v1`, additionally
+binds the policy's exact source bytes and native evaluator, and includes
+the complete policy decision. Verification must supply the same policy
+file and comparison mode; an otherwise valid denied receipt replays with
+exit 3. The independently supplied digest identifies the artifact, not
+its authenticity.
+
+```sh
+.build/nu --no-config-file siftmark.nu fixtures/invoices.json \
+  fixtures/settlements.json --policy fixtures/policy-review.json --receipt > review.json
+# Expected exit 3 for this sample.
+.build/nu --no-config-file siftmark.nu fixtures/invoices.json \
+  fixtures/settlements.json --policy fixtures/policy-review.json \
+  --verify-receipt review.json
+```
+
+An allowed result only means the supplied review thresholds were met.
+The tool does not authorize, initiate, approve or mutate any payment.

@@ -1,11 +1,13 @@
 use modules/core.nu reconcile
 use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped]
+use modules/policy.nu [parse-policy evaluate-policy]
 
 const ROOT = path self .
 const IMPLEMENTATION = ["siftmark.nu" "modules/core.nu" "modules/ingest.nu"]
 
-def fingerprints []: nothing -> record {
-    $IMPLEMENTATION | reduce -f {} {|relative, acc|
+def fingerprints [has_policy: bool]: nothing -> record {
+    let paths = if $has_policy { $IMPLEMENTATION | append "modules/policy.nu" } else { $IMPLEMENTATION }
+    $paths | reduce -f {} {|relative, acc|
         let source = ([$ROOT $relative] | path join)
         let sha = (raw-text $source "implementation" | hash sha256)
         $acc | insert $relative $sha
@@ -19,8 +21,8 @@ def source-identity [raw: string]: nothing -> record {
 # Hash exactly the captured UTF-8 bytes that are parsed, not a second reopen
 # of the ledger. The receipt never stores local paths and is reproducible from
 # the same bytes and evaluator, independently of working directory.
-def receipt-for [left_raw: string, right_raw: string, schema_raw: any, grouped: bool, report: list, implementation: record]: nothing -> record {
-    let payload = {
+def receipt-for [left_raw: string, right_raw: string, schema_raw: any, grouped: bool, report: list, implementation: record, policy_raw: any, decision: any]: nothing -> record {
+    let base = {
         format: "siftmark-receipt-v1"
         runtime: (version | get version)
         mode: (if $grouped { "grouped" } else { "strict" })
@@ -32,6 +34,9 @@ def receipt-for [left_raw: string, right_raw: string, schema_raw: any, grouped: 
         implementation: $implementation
         report: $report
     }
+    let payload = if $policy_raw == null { $base } else {
+        $base | update format "siftmark-policy-receipt-v1" | update sources ($base.sources | insert policy (source-identity $policy_raw)) | insert policy $decision
+    }
     let sha = ($payload | to json --raw | hash sha256)
     $payload | insert receipt_sha256 $sha
 }
@@ -40,7 +45,7 @@ def receipt-for [left_raw: string, right_raw: string, schema_raw: any, grouped: 
 # Verify requires the original sources, explicit mapped schema and group mode.
 # Only an exact native serialization is accepted, avoiding duplicate-member or
 # permissive-parser ambiguity. Receipt digest is not a signature.
-def main [left: path, right: path, --schema: path, --grouped, --receipt, --verify-receipt: path, --expected-sha256: string] {
+def reconcile-command [left: path, right: path, schema: any, grouped: bool, receipt: bool, verify_receipt: any, expected_sha256: any, policy: any]: nothing -> record {
     if $receipt and $verify_receipt != null {
         error make {msg: "receipt and verify-receipt are mutually exclusive"}
     }
@@ -50,10 +55,13 @@ def main [left: path, right: path, --schema: path, --grouped, --receipt, --verif
         }
     }
     let bind = ($receipt or $verify_receipt != null)
-    let before = if $bind { fingerprints } else { {} }
+    let has_policy = ($policy != null)
+    let before = if $bind { fingerprints $has_policy } else { {} }
     let left_raw = (raw-text $left "left")
     let right_raw = (raw-text $right "right")
     let schema_raw = if $schema == null { null } else { raw-text $schema "schema" }
+    let policy_raw = if $has_policy { raw-text $policy "policy" } else { null }
+    let rule = if $has_policy { parse-policy $policy_raw } else { null }
     let report = if $schema_raw == null {
         let names = [id currency amount_minor]
         let a = (parse-flat-json $left_raw $names "left")
@@ -65,15 +73,18 @@ def main [left: path, right: path, --schema: path, --grouped, --receipt, --verif
         let b = (parse-mapped $right_raw $mapping.right "right")
         reconcile $a $b true $grouped
     }
+    let decision = if $has_policy { evaluate-policy $report $rule $grouped } else { null }
+    let denied = if $has_policy { not $decision.passed } else { false }
     if not $bind {
-        return ($report | to json --raw)
+        let result = if $has_policy { {report: $report, policy: $decision} } else { $report }
+        return {encoded: ($result | to json --raw), denied: $denied}
     }
-    if (fingerprints) != $before {
+    if (fingerprints $has_policy) != $before {
         error make {msg: "implementation changed during reconciliation"}
     }
-    let sealed = (receipt-for $left_raw $right_raw $schema_raw $grouped $report $before)
+    let sealed = (receipt-for $left_raw $right_raw $schema_raw $grouped $report $before $policy_raw $decision)
     let encoded = ($sealed | to json --raw)
-    if $verify_receipt == null { return $encoded }
+    if $verify_receipt == null { return {encoded: $encoded, denied: $denied} }
     let supplied = (raw-text $verify_receipt "receipt")
     if $expected_sha256 != null and $expected_sha256 != $sealed.receipt_sha256 {
         error make {msg: "receipt differs from independently supplied digest"}
@@ -81,5 +92,21 @@ def main [left: path, right: path, --schema: path, --grouped, --receipt, --verif
     if $supplied != $encoded and $supplied != ($encoded + "\n") {
         error make {msg: "receipt differs from exact native reconciliation replay"}
     }
-    {verified: true, receipt_sha256: $sealed.receipt_sha256, group_count: ($report | length)} | to json --raw
+    let verification = {verified: true, receipt_sha256: $sealed.receipt_sha256, group_count: ($report | length)}
+    let result = if $has_policy { $verification | insert policy_passed $decision.passed } else { $verification }
+    {encoded: ($result | to json --raw), denied: $denied}
+}
+
+def main [left: path, right: path, --schema: path, --grouped, --receipt, --verify-receipt: path, --expected-sha256: string, --policy: path] {
+    let result = try {
+        reconcile-command $left $right $schema $grouped $receipt $verify_receipt $expected_sha256 $policy
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    if $result.denied {
+        print $result.encoded
+        exit 3
+    }
+    $result.encoded
 }

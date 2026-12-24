@@ -45,3 +45,15 @@ malformed/nonregular receipts, a wrong independent digest, and a forged
 report with a freshly computed checksum. Verify zero-group receipts without
 inventing data. The original comparison output must be byte-compatible and
 all source files remain untouched.
+
+## Review-policy acceptance
+
+An independent Python arbitrary-precision oracle tests 48 seeded mixed
+currency cases across strict and grouped modes, plus exact threshold
+boundaries, cancelling positive/negative discrepancies, very large signed
+operands, duplicate/malformed policy fields, unconfigured currencies, missing
+versus zero, mapped CSV/JSON, and empty input. An excess must deny with a
+complete native result and never overflow or silently net across currencies.
+An invalid policy emits no report. Exact policy bytes and evaluator are
+bound in evidence; a denial receipt verifies as a denial and a rehashed
+false decision fails replay.

@@ -11,7 +11,7 @@ export def raw-text [file: path, label: string]: nothing -> string {
     $raw
 }
 
-def object-field-count [raw: string]: nothing -> int {
+export def object-field-count [raw: string]: nothing -> int {
     # A structural colon cannot occur in a string token. The strict parser
     # rejects malformed JSON; this count detects collapsed duplicate keys once
     # every parsed object is required to have its exact declared field set.

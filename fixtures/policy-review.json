@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "status_budgets": {
+    "ambiguous": 0,
+    "changed": 1,
+    "group-mismatch": 0,
+    "left-only": 0,
+    "right-only": 0
+  },
+  "currency_budgets_minor": {
+    "EUR": 0,
+    "USD": 100
+  }
+}

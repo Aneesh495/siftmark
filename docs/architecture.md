@@ -124,3 +124,23 @@ forged rehashed outputs and alternate schema bytes without permissive receipt
 parsing. An independent digest can identify one exact artifact. No private
 source data are transmitted; report lineage is local and may itself be
 sensitive. Hashing is not signing and is not a payment instruction.
+
+## Review policy boundary
+
+An explicitly selected policy is parsed from the same captured byte snapshot
+that is fingerprinted. Strict native JSON and structural field counts reject
+duplicate fields; all budgets are exact nonnegative signed-64 integers.
+The reconciler still produces the original groups and lineage unchanged.
+The policy layer counts every exception status and then partitions the
+report by currency, evaluating only measured comparisons. Each group is
+tested against the remaining absolute budget *before* taking its magnitude,
+so a signed minimum or overflowing mathematical difference cannot wrap
+into approval. No signed netting or cross-currency cancellation is allowed.
+Missing and ambiguous groups remain unmeasured, with separate status budgets.
+
+Policy receipts use a separate version identifier and bind exact policy
+bytes and the policy implementation in addition to the original
+reconciliation fingerprints. Denial is a valid result, not a parser error.
+Replay checks the complete native serialization and independently supplied
+digest where provided, then returns the same decision. Neither outcome is
+financial authorization.
