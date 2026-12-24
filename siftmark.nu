@@ -535,3 +535,42 @@ def "main batch-explain" [manifest: path, --verify-batch: path, --expected-sha25
     print $result.encoded
     if $result.denied { exit 3 }
 }
+
+# Compare two independently replayed batches by literal job ID. Existing
+# jobs must use comparable evaluator, mode, schema and policy identities.
+def "main batch-compare" [previous_manifest: path, previous_receipt: path, current_manifest: path, current_receipt: path, --previous-sha256: string, --current-sha256: string] {
+    let result = try {
+        let previous = (verified-batch $previous_manifest $previous_receipt $previous_sha256)
+        let current = (verified-batch $current_manifest $current_receipt $current_sha256)
+        let job_ids = ($previous.jobs | get id | append ($current.jobs | get id) | uniq | sort)
+        let rows = ($job_ids | each {|id|
+            let old = ($previous.jobs | where {|j| $j.id == $id})
+            let new = ($current.jobs | where {|j| $j.id == $id})
+            if ($old | is-empty) {
+                {job_id: $id, change: "added", previous_sha256: null,
+                 current_sha256: $new.0.receipt.receipt_sha256, comparison: null}
+            } else if ($new | is-empty) {
+                {job_id: $id, change: "removed", previous_sha256: $old.0.receipt.receipt_sha256,
+                 current_sha256: null, comparison: null}
+            } else {
+                let before = $old.0.receipt
+                let after = $new.0.receipt
+                let comparison = (compare-snapshots $before $after)
+                {job_id: $id, change: (if $before.receipt_sha256 == $after.receipt_sha256 { "unchanged" } else { "changed" }),
+                 previous_sha256: $before.receipt_sha256,
+                 current_sha256: $after.receipt_sha256, comparison: $comparison}
+            }
+        })
+        {encoded: ({format: "siftmark-batch-comparison-v1", previous_batch_sha256: $previous.batch_sha256,
+                    current_batch_sha256: $current.batch_sha256,
+                    previous_passed: $previous.passed, current_passed: $current.passed,
+                    previous_denied_ids: $previous.denied_ids, current_denied_ids: $current.denied_ids,
+                    jobs: $rows} | to json --raw),
+         denied: (not ($previous.passed and $current.passed))}
+    } catch {|error|
+        print --stderr ($error.rendered? | default $error.msg)
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}

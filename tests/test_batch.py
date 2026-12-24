@@ -271,3 +271,69 @@ class BatchTests(unittest.TestCase):
                          "--job-id","a","--id","x","--currency","USD")
         self.assertEqual(result.returncode,2,result.stderr)
         self.assertEqual(result.stdout.strip(),"")
+
+    def test_batch_compare_replays_both_and_keeps_job_changes_distinct(self):
+        self.plan([job("common","a.json","b.json"), job("retired","a.json","b.json")])
+        earlier=self.cli("batch",self.manifest)
+        self.assertEqual(earlier.returncode,0,earlier.stderr)
+        self.sealed.write_text(earlier.stdout)
+        current_manifest=self.dir/"current.json"
+        current_manifest.write_text(json.dumps({"version":1,"jobs":[
+            job("new","a.json","b.json",policy="policy.json"),
+            job("common","a.json","c.json")]}))
+        later=self.cli("batch",current_manifest)
+        self.assertEqual(later.returncode,0,later.stderr)
+        current_receipt=self.dir/"current-receipt.json"
+        current_receipt.write_text(later.stdout)
+        args=("batch-compare",self.manifest,self.sealed,current_manifest,current_receipt)
+        result=self.cli(*args)
+        self.assertEqual(result.returncode,0,result.stderr)
+        value=json.loads(result.stdout)
+        self.assertEqual(value["previous_batch_sha256"],json.loads(earlier.stdout)["batch_sha256"])
+        self.assertEqual(value["current_batch_sha256"],json.loads(later.stdout)["batch_sha256"])
+        by_id={j["job_id"]:j for j in value["jobs"]}
+        self.assertEqual(list(by_id),["common","new","retired"])
+        self.assertEqual(by_id["new"]["change"],"added")
+        self.assertEqual(by_id["retired"]["change"],"removed")
+        self.assertEqual(by_id["common"]["change"],"changed")
+        changes=by_id["common"]["comparison"]["changes"]
+        self.assertEqual(len(changes),1)
+        self.assertEqual(changes[0]["id"],"x")
+        self.assertEqual(changes[0]["current"]["status"],"changed")
+        self.write("c.json",[row("x",25)])
+        invalid=self.cli(*args)
+        self.assertEqual(invalid.returncode,2,invalid.stderr)
+        self.assertEqual(invalid.stdout.strip(),"")
+
+    def test_batch_compare_preserves_denials_and_rejects_incompatible_job_definition(self):
+        self.plan([job("a","a.json","c.json",policy="policy.json")])
+        earlier=self.cli("batch",self.manifest)
+        self.assertEqual(earlier.returncode,3,earlier.stderr)
+        self.sealed.write_text(earlier.stdout)
+        # Self comparison of denied evidence is complete and remains denied.
+        result=self.cli("batch-compare",self.manifest,self.sealed,self.manifest,self.sealed)
+        self.assertEqual(result.returncode,3,result.stderr)
+        records=json.loads(result.stdout)["jobs"]
+        self.assertEqual(records[0]["change"],"unchanged")
+        self.assertEqual(records[0]["comparison"]["changes"],[])
+        current=self.dir/"other.json"
+        current.write_text(json.dumps({"version":1,"jobs":[job("a","a.json","c.json")]}))
+        later=self.cli("batch",current)
+        self.assertEqual(later.returncode,0,later.stderr)
+        second=self.dir/"other-receipt.json";second.write_text(later.stdout)
+        mismatch=self.cli("batch-compare",self.manifest,self.sealed,current,second)
+        self.assertEqual(mismatch.returncode,2,mismatch.stderr)
+        self.assertEqual(mismatch.stdout.strip(),"")
+
+    def test_batch_compare_handles_empty_batch_and_independent_digest(self):
+        self.plan([])
+        batch=self.cli("batch",self.manifest)
+        self.assertEqual(batch.returncode,0,batch.stderr)
+        self.sealed.write_text(batch.stdout)
+        args=("batch-compare",self.manifest,self.sealed,self.manifest,self.sealed)
+        good=self.cli(*args)
+        self.assertEqual(good.returncode,0,good.stderr)
+        self.assertEqual(json.loads(good.stdout)["jobs"],[])
+        bad=self.cli(*args,"--current-sha256","0"*64)
+        self.assertEqual(bad.returncode,2,bad.stderr)
+        self.assertEqual(bad.stdout.strip(),"")
