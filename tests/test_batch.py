@@ -118,3 +118,58 @@ class BatchTests(unittest.TestCase):
         self.manifest.write_text(raw)
         self.reject()
         self.reject("--expected-sha256","0"*64)
+
+    def test_portfolio_review_pages_are_verified_and_job_qualified(self):
+        self.write("a.json",[row("x",10),row("amb",1),row("amb",2),row("gone",7,"EUR")])
+        self.write("b.json",[row("x",20),row("new",2,"GBP")])
+        self.plan([job("z","a.json","b.json"),job("a","a.json","b.json",policy="policy.json")])
+        sealed=self.cli("batch",self.manifest)
+        self.assertEqual(sealed.returncode,3,sealed.stderr)
+        self.sealed.write_text(sealed.stdout)
+        batch=json.loads(sealed.stdout)
+        expected=[]
+        for status in ["ambiguous","group-mismatch","changed","left-only","right-only"]:
+            for item in batch["jobs"]:
+                for group in sorted(item["receipt"]["report"],key=lambda g:(g["id"],g["currency"])):
+                    if group["status"]==status:
+                        expected.append((item["id"],item["receipt"]["receipt_sha256"],group))
+        found=[]
+        offset=0
+        while offset is not None:
+            replay=self.cli("batch-review",self.manifest,"--verify-batch",self.sealed,
+                            "--expected-sha256",batch["batch_sha256"],"--limit",2,"--offset",offset)
+            self.assertEqual(replay.returncode,3,replay.stderr)
+            page=json.loads(replay.stdout)
+            self.assertEqual(page["batch_sha256"],batch["batch_sha256"])
+            self.assertEqual(page["total"],len(expected))
+            self.assertEqual(page["denied_ids"],["a"])
+            found.extend((e["job_id"],e["receipt_sha256"],e["evidence"]) for e in page["entries"])
+            offset=page["next_offset"]
+        self.assertEqual(found,expected)
+        filtered=self.cli("batch-review",self.manifest,"--verify-batch",self.sealed,
+                          "--job-id","z","--currency","USD","--status","changed")
+        self.assertEqual(filtered.returncode,3,filtered.stderr) # Full batch denial stays visible.
+        self.assertEqual([(x["job_id"],x["evidence"]["id"]) for x in json.loads(filtered.stdout)["entries"]],[("z","x")])
+
+    def test_batch_review_rejects_bad_receipts_filters_and_source_drift(self):
+        self.plan([job("a","a.json","c.json")])
+        result=self.cli("batch",self.manifest);self.assertEqual(result.returncode,0,result.stderr)
+        self.sealed.write_text(result.stdout)
+        for args in (("--job-id","missing"),("--currency","usd"),("--status","matched"),
+                     ("--offset",100),("--limit",0),("--expected-sha256","0"*64)):
+            with self.subTest(args=args):
+                wrong=self.cli("batch-review",self.manifest,"--verify-batch",self.sealed,*args)
+                self.assertEqual(wrong.returncode,2,wrong.stderr);self.assertEqual(wrong.stdout.strip(),"")
+        self.write("c.json",[row("x",31)])
+        drift=self.cli("batch-review",self.manifest,"--verify-batch",self.sealed)
+        self.assertEqual(drift.returncode,2,drift.stderr);self.assertEqual(drift.stdout.strip(),"")
+
+    def test_empty_batch_review_is_empty_and_verified(self):
+        self.plan([])
+        batch=self.cli("batch",self.manifest);self.assertEqual(batch.returncode,0,batch.stderr)
+        self.sealed.write_text(batch.stdout)
+        review=self.cli("batch-review",self.manifest,"--verify-batch",self.sealed)
+        self.assertEqual(review.returncode,0,review.stderr)
+        data=json.loads(review.stdout)
+        self.assertEqual(data["total"],0);self.assertEqual(data["entries"],[])
+        self.assertIsNone(data["next_offset"])
