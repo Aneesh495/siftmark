@@ -371,3 +371,25 @@ identifiers, amounts or mapped values. An empty batch gives explicit zero
 counts. No monetary totals or cross-currency netting are computed. A valid
 denial retains exit 3 and any replay failure exits 2 with no partial output.
 An independently obtained digest can be supplied with `--expected-sha256`.
+
+### Explain one exact batch group
+
+`bin/siftmark batch-explain manifest.json --verify-batch batch.json --job-id day-1 --id INV-01 --currency USD`
+replays the full batch, then exposes one literal job-qualified group and its
+complete original evidence. A missing group is explicit (`found: false`,
+`evidence: null`); an unknown job is an error. The batch and job receipt
+digests and policy verdicts accompany the result. Any batch-wide policy
+denial retains exit 3, even when inspecting an unrelated matched group.
+
+### Compare two independently verified batches
+
+`bin/siftmark batch-compare old-manifest.json old-batch.json new-manifest.json new-batch.json`
+replays both batches completely. It lists added and removed jobs and compares
+shared jobs by literal job ID, not manifest position. Shared jobs must have
+identical evaluator, mode, schema and policy identities; incompatible
+evidence fails without a partial result. Each shared job includes the
+existing full snapshot comparison, including row lineage, and its old and
+new receipt digests. Receipt-byte changes can mark a job changed even if
+decoded group evidence is unchanged. Denial in either batch retains exit 3.
+Optional `--previous-sha256` and `--current-sha256` bind independently
+obtained batch digests.
