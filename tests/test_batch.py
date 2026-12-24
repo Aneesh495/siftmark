@@ -173,3 +173,13 @@ class BatchTests(unittest.TestCase):
         data=json.loads(review.stdout)
         self.assertEqual(data["total"],0);self.assertEqual(data["entries"],[])
         self.assertIsNone(data["next_offset"])
+
+    def test_two_character_nested_directory_is_valid(self):
+        # Two-character names are ordinary subdirectories, not a parent escape.
+        directory=self.dir/"ab"
+        directory.mkdir()
+        (directory/"left.json").write_text(json.dumps([row("x",10)]))
+        self.plan([job("nested","ab/left.json","b.json")])
+        result=self.cli("batch",self.manifest)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout)["jobs"][0]["receipt"]["report"][0]["status"],"matched")
