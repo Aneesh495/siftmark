@@ -382,30 +382,91 @@ def batch-reconcile [manifest: path]: nothing -> record {
     $payload | insert batch_sha256 ($payload | to json --raw | hash sha256)
 }
 
+# Reuse the exact same complete native replay and out-of-band digest gate
+# for batch verification and all derived portfolio audit views.
+def verified-batch [manifest: path, receipt: any, expected: any]: nothing -> record {
+    if $receipt == null or ($expected != null and not ($expected =~ '^[0-9a-f]{64}$')) {
+        error make {msg: "batch verification requires a receipt and optional lowercase SHA-256"}
+    }
+    let sealed = (batch-reconcile $manifest)
+    let encoded = ($sealed | to json --raw)
+    let supplied = (raw-text $receipt "batch receipt")
+    if $expected != null and $expected != $sealed.batch_sha256 {
+        error make {msg: "batch receipt differs from independently supplied digest"}
+    }
+    if $supplied != $encoded and $supplied != ($encoded + "\n") {
+        error make {msg: "batch receipt differs from exact native replay"}
+    }
+    $sealed
+}
+
 def "main batch" [manifest: path, --verify-batch: path, --expected-sha256: string] {
     let result = try {
-        if $expected_sha256 != null and ($verify_batch == null or not ($expected_sha256 =~ '^[0-9a-f]{64}$')) {
+        if $expected_sha256 != null and $verify_batch == null {
             error make {msg: "expected-sha256 requires verify-batch and a lowercase SHA-256"}
         }
-        let sealed = (batch-reconcile $manifest)
-        let encoded = ($sealed | to json --raw)
-        let denied = not $sealed.passed
         if $verify_batch != null {
-            let supplied = (raw-text $verify_batch "batch receipt")
-            if $expected_sha256 != null and $expected_sha256 != $sealed.batch_sha256 {
-                error make {msg: "batch receipt differs from independently supplied digest"}
-            }
-            if $supplied != $encoded and $supplied != ($encoded + "\n") {
-                error make {msg: "batch receipt differs from exact native replay"}
-            }
+            let sealed = (verified-batch $manifest $verify_batch $expected_sha256)
             {encoded: ({verified: true, batch_sha256: $sealed.batch_sha256,
                         job_count: ($sealed.jobs | length), passed: $sealed.passed,
-                        denied_ids: $sealed.denied_ids} | to json --raw), denied: $denied}
+                        denied_ids: $sealed.denied_ids} | to json --raw), denied: (not $sealed.passed)}
         } else {
-            {encoded: $encoded, denied: $denied}
+            let sealed = (batch-reconcile $manifest)
+            {encoded: ($sealed | to json --raw), denied: (not $sealed.passed)}
         }
     } catch {|error|
         print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}
+
+# A portfolio review is a view over full native batch evidence. The same ID
+# and currency in two jobs remain distinct; global ordering is explicit.
+# Narrowing the view cannot suppress a verified denial in an excluded job.
+def "main batch-review" [manifest: path, --verify-batch: path, --expected-sha256: string, --job-id: string, --currency: string, --status: string, --offset: int = 0, --limit: int = 100] {
+    let exceptions = [ambiguous group-mismatch changed left-only right-only]
+    let result = try {
+        if $verify_batch == null or $offset < 0 or $limit < 1 or $limit > 1000 {
+            error make {msg: "batch-review requires receipt, nonnegative offset, limit 1..1000"}
+        }
+        if $currency != null and not ($currency =~ '^[A-Z]{3}$') {
+            error make {msg: "invalid batch review currency"}
+        }
+        if $status != null and not ($status in $exceptions) {
+            error make {msg: "batch review status must be an exception"}
+        }
+        let sealed = (verified-batch $manifest $verify_batch $expected_sha256)
+        if $job_id != null and not ($job_id in ($sealed.jobs | get id)) {
+            error make {msg: "unknown batch job identifier"}
+        }
+        mut sorted = []
+        for kind in $exceptions {
+            if $status != null and $status != $kind { continue }
+            for job in $sealed.jobs {
+                if $job_id != null and $job.id != $job_id { continue }
+                let policy_passed = if ("policy" in ($job.receipt | columns)) { $job.receipt.policy.passed } else { null }
+                let rows = ($job.receipt.report | where {|row|
+                    $row.status == $kind and ($currency == null or $row.currency == $currency)
+                } | sort-by id currency)
+                let entries = ($rows | each {|row|
+                    {job_id: $job.id, receipt_sha256: $job.receipt.receipt_sha256,
+                     policy_passed: $policy_passed, evidence: $row}
+                })
+                $sorted = ($sorted | append $entries)
+            }
+        }
+        let total = ($sorted | length)
+        if $offset > $total { error make {msg: "batch review offset exceeds matching group count"} }
+        let entries = ($sorted | skip $offset | first $limit)
+        let next = $offset + ($entries | length)
+        {encoded: ({format: "siftmark-batch-review-v1", batch_sha256: $sealed.batch_sha256,
+                    passed: $sealed.passed, denied_ids: $sealed.denied_ids, total: $total,
+                    offset: $offset, next_offset: (if $next < $total { $next } else { null }), entries: $entries} | to json --raw),
+         denied: (not $sealed.passed)}
+    } catch {|error|
+        print --stderr ($error.rendered? | default $error.msg)
         exit 2
     }
     print $result.encoded

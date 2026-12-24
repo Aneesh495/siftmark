@@ -338,3 +338,24 @@ Run `bin/siftmark batch manifest.json --verify-batch batch.json` to validate
 an exact native replay and optionally bind the independently obtained
 `--expected-sha256`. Existing single-pair commands remain unchanged; a batch
 digest is evidence of exact replay, not a signature or payment approval.
+
+
+### Review exceptions across all verified batch jobs
+
+```sh
+bin/siftmark batch fixtures/batch.json > batch.json
+bin/siftmark batch-review fixtures/batch.json --verify-batch batch.json --limit 20
+```
+
+The entire manifest and receipt are replayed before exposing any review page.
+Every entry contains its exact job identifier, job receipt digest, policy
+outcome (null when no policy was declared), and complete currency-qualified
+group evidence. Same-key groups in different jobs stay distinct. Sort order
+is exception status (ambiguous, group-mismatch, changed, left-only, right-only),
+then original manifest order and literal ID/currency. Filter by `--job-id`,
+`--currency`, or `--status`; an unknown job rejects rather than returning a
+misleading empty page. Use `--offset` with the returned `next_offset`, and the
+same original manifest, receipt and optional `--expected-sha256` for all pages.
+Invalid evidence suppresses all output; any denied job leaves the result at
+exit 3 even if a filter excludes it. It is not a monetary aggregate or payment
+approval.
