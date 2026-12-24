@@ -82,3 +82,13 @@ Missing/wrong runtime and symlinked source files fail closed; replay rejects a
 changed evaluator. CI independently extracts the archive and uses its own
 offline bootstrap from the verified upstream asset, runs the complete native
 suite and compares a second source distribution byte-for-byte.
+
+## Installed auditor acceptance
+
+The deterministic source archive ships the audit suite. The installed CLI
+is exercised through a symlink from outside its installation directory for
+summary, exact group explanation, exception review pagination, and
+same-evidence policy sensitivity. Native tests cover empty sources, grouped
+duplicates, exact identifier/currency separation, malformed sources,
+arbitrary schema-aware reports, changed or tampered receipts, policy denial,
+and signed-integer bounds. A successful audit never authorizes a payment.
