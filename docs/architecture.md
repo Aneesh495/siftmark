@@ -171,3 +171,33 @@ listed paths with fixed metadata; a separately checksum-verified upstream
 Nushell archive supplies the runtime. A clean extraction needs neither Git nor
 an existing repository checkout. The test runner is not required for normal CLI
 execution.
+
+## Independent review views
+
+The original reconciliation report remains the authoritative group evidence.
+The audit commands are projections over the same typed report, not additional
+matching algorithms:
+
+```text
+source bytes + schema + grouped mode
+       |
+       v
+ exact native reconciliation  ---> summary (row/group/status counts)
+       |
+       v
+ receipt (source + evaluator + report + optional policy)
+       |                |
+       v                v
+ exact replay        policy-diff (two independently bound evaluations)
+       |
+       +--> explain (single id/currency)
+       +--> review (ordered, filtered exception pages)
+```
+
+A review page is tied to the original receipt digest and cannot silently shift
+if a source is edited. Every comparison preserves the complete report and
+source identities; different policies may change decisions, but not the
+matching result. Receipts are version-bound to evaluator bytes. Upgrading
+Siftmark requires an explicit fresh reconciliation or retention of the
+original evaluator for historical replay. A digest proves deterministic
+equality, not authority, signature, or permission to authorize a payment.

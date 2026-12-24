@@ -64,6 +64,27 @@ class PackageTests(unittest.TestCase):
             delta = self.run_cli(link, root, "compare", a, b, receipt, a, b, receipt)
             self.assertEqual(delta.returncode, 0, delta.stderr)
             self.assertEqual(json.loads(delta.stdout)["changes"], [])
+            # Release acceptance exercises all installed audit commands, not
+            # just the development-tree entrypoint.
+            summary = self.run_cli(link, root, "summary", a, b)
+            self.assertEqual(summary.returncode, 0, summary.stderr)
+            counts = json.loads(summary.stdout)
+            self.assertEqual(counts["group_count"], len(json.loads(copied.stdout)["report"]))
+            group = json.loads(copied.stdout)["report"][0]
+            explanation = self.run_cli(link, root, "explain", a, b, "--verify-receipt", receipt,
+                                       "--id", group["id"], "--currency", group["currency"])
+            self.assertEqual(explanation.returncode, 0, explanation.stderr)
+            self.assertEqual(json.loads(explanation.stdout)["evidence"], group)
+            queue = self.run_cli(link, root, "review", a, b, "--verify-receipt", receipt, "--limit", 1)
+            self.assertEqual(queue.returncode, 0, queue.stderr)
+            self.assertEqual(json.loads(queue.stdout)["receipt_sha256"], json.loads(copied.stdout)["receipt_sha256"])
+            rule = fixtures / "policy-review.json"
+            compare = self.run_cli(link, root, "policy-diff", a, b,
+                                   "--baseline-policy", rule, "--candidate-policy", rule)
+            self.assertEqual(compare.returncode, 3, compare.stderr)
+            comparison = json.loads(compare.stdout)
+            self.assertEqual(comparison["transition"], "still-denied")
+            self.assertEqual(comparison["baseline"], comparison["candidate"])
             denial = self.run_cli(link, root, a, b, "--policy", fixtures / "policy-review.json", "--receipt")
             self.assertEqual(denial.returncode, 3, denial.stderr)
             self.assertFalse(json.loads(denial.stdout)["policy"]["passed"])

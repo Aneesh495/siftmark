@@ -159,3 +159,129 @@ def "main compare" [previous_left: path, previous_right: path, previous_receipt:
     }
     $result.encoded
 }
+
+# Counts are dimensional (rows versus currency-qualified groups), not monetary
+# aggregates. A duplicate never disappears and currencies are never netted.
+def status-counts [rows: list]: nothing -> record {
+    [ambiguous changed group-balanced group-mismatch left-only matched right-only] | reduce -f {} {|status, acc|
+        $acc | insert $status ($rows | where {|r| $r.status == $status} | length)
+    }
+}
+
+def row-count [rows: list, side: string]: nothing -> int {
+    $rows | reduce -f 0 {|row, total| $total + ($row | get $side | length)}
+}
+
+def "main summary" [left: path, right: path, --schema: path, --grouped] {
+    let result = try {
+        let reconciled = (reconcile-command $left $right $schema $grouped false null null null)
+        let rows = ($reconciled.encoded | from json --strict)
+        let currencies = if ($rows | is-empty) { [] } else {
+            $rows | group-by currency --to-table | sort-by currency | each {|g|
+                {currency: $g.currency, groups: ($g.items | length),
+                 left_rows: (row-count $g.items "left"), right_rows: (row-count $g.items "right"),
+                 status_counts: (status-counts $g.items)}
+            }
+        }
+        {format: "siftmark-summary-v1", mode: (if $grouped { "grouped" } else { "strict" }),
+         source_rows: {left: (row-count $rows "left"), right: (row-count $rows "right")},
+         group_count: ($rows | length), status_counts: (status-counts $rows), currencies: $currencies}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    $result | to json --raw
+}
+
+# A targeted review is bound to the entire original receipt before the
+# selected group is exposed. Missing and zero-value evidence stay distinct.
+def "main explain" [left: path, right: path, --verify-receipt: path, --id: string, --currency: string, --schema: path, --grouped, --expected-sha256: string, --policy: path] {
+    let result = try {
+        if $verify_receipt == null or $id == null or ($id | str trim | is-empty) or $currency == null or not ($currency =~ '^[A-Z]{3}$') {
+            error make {msg: "explain requires a receipt, nonempty id and uppercase currency"}
+        }
+        let verified = (reconcile-command $left $right $schema $grouped false $verify_receipt $expected_sha256 $policy)
+        let selected = ($verified.sealed.report | where {|row| $row.id == $id and $row.currency == $currency})
+        let found = not ($selected | is-empty)
+        {encoded: ({format: "siftmark-explanation-v1", receipt_sha256: $verified.sealed.receipt_sha256,
+                    found: $found, id: $id, currency: $currency,
+                    evidence: (if $found { $selected.0 } else { null })} | to json --raw),
+         denied: $verified.denied}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}
+
+# Review pagination is receipt-bound: changing the inputs cannot silently
+# move entries across pages. Severity ordering is explicit, not inferred
+# from magnitude or currency; only unresolved exceptions appear.
+def "main review" [left: path, right: path, --verify-receipt: path, --schema: path, --grouped, --policy: path, --expected-sha256: string, --currency: string, --status: string, --offset: int = 0, --limit: int = 100] {
+    let exceptions = [ambiguous group-mismatch changed left-only right-only]
+    let result = try {
+        if $verify_receipt == null or $offset < 0 or $limit < 1 or $limit > 1000 {
+            error make {msg: "review requires receipt, nonnegative offset, limit 1..1000"}
+        }
+        if $currency != null and not ($currency =~ '^[A-Z]{3}$') {
+            error make {msg: "invalid review currency"}
+        }
+        if $status != null and not ($status in $exceptions) {
+            error make {msg: "review status must be an exception"}
+        }
+        let verified = (reconcile-command $left $right $schema $grouped false $verify_receipt $expected_sha256 $policy)
+        let matches = ($verified.sealed.report | where {|row|
+            (($row.status in $exceptions) and ($currency == null or $row.currency == $currency)
+            and ($status == null or $row.status == $status))
+        })
+        let sorted = ($exceptions | each {|kind| $matches | where {|x| $x.status == $kind} | sort-by id currency} | flatten)
+        let total = ($sorted | length)
+        if $offset > $total { error make {msg: "review offset exceeds matching group count"} }
+        let entries = ($sorted | skip $offset | first $limit)
+        let next = $offset + ($entries | length)
+        {encoded: ({format: "siftmark-review-v1", receipt_sha256: $verified.sealed.receipt_sha256,
+                    total: $total, offset: $offset, next_offset: (if $next < $total { $next } else { null }),
+                    entries: $entries} | to json --raw), denied: $verified.denied}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}
+
+# Compare two policy decisions only if their complete source identities,
+# implementation and actual report agree. Each policy receives an
+# independently reproducible receipt digest; this is not policy approval.
+def "main policy-diff" [left: path, right: path, --baseline-policy: path, --candidate-policy: path, --schema: path, --grouped] {
+    let result = try {
+        if $baseline_policy == null or $candidate_policy == null {
+            error make {msg: "policy-diff requires baseline and candidate policies"}
+        }
+        let before = (reconcile-command $left $right $schema $grouped true null null $baseline_policy)
+        let after = (reconcile-command $left $right $schema $grouped true null null $candidate_policy)
+        let a = ($before.encoded | from json --strict)
+        let b = ($after.encoded | from json --strict)
+        let sources_a = ($a.sources | reject policy)
+        let sources_b = ($b.sources | reject policy)
+        if $sources_a != $sources_b or $a.report != $b.report or $a.implementation != $b.implementation or $a.runtime != $b.runtime or $a.mode != $b.mode {
+            error make {msg: "policy comparison sources or evaluator changed between replays"}
+        }
+        let transition = if $a.policy.passed {
+            if $b.policy.passed { "still-allowed" } else { "newly-denied" }
+        } else {
+            if $b.policy.passed { "newly-allowed" } else { "still-denied" }
+        }
+        let payload = {format: "siftmark-policy-diff-v1", transition: $transition, sources: $sources_a,
+                       group_count: ($a.report | length),
+                       baseline: {receipt_sha256: $a.receipt_sha256, decision: $a.policy},
+                       candidate: {receipt_sha256: $b.receipt_sha256, decision: $b.policy}}
+        {encoded: ($payload | to json --raw), denied: $after.denied}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}

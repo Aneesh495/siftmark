@@ -23,7 +23,7 @@ MANIFEST = (
     "modules/core.nu", "modules/ingest.nu", "modules/policy.nu",
     "scripts/benchmark_reconcile.py", "scripts/bootstrap-nu.sh",
     "scripts/package_source.py", "tests/test_compare.py", "tests/test_grouped.py",
-    "tests/test_package.py", "tests/test_policy.py", "tests/test_receipts.py",
+    "tests/test_package.py", "tests/test_policy.py", "tests/test_receipts.py", "tests/test_audit.py",
     "tests/test_reconcile.py", "tests/test_schema.py",
 )
 EXECUTABLE = {"bin/siftmark", "scripts/bootstrap-nu.sh"}
