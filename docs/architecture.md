@@ -144,3 +144,18 @@ reconciliation fingerprints. Denial is a valid result, not a parser error.
 Replay checks the complete native serialization and independently supplied
 digest where provided, then returns the same decision. Neither outcome is
 financial authorization.
+
+## Snapshot comparison after exact replay
+
+The comparison entry point first runs the existing native receipt verifier on
+each original input pair. A verified receipt's captured report is passed
+directly to comparison; neither receipt is reopened or parsed permissively.
+Both snapshots must share evaluator fingerprints, mode, and exact mapping and
+policy identities. A single native group index joins the two reports by
+(id, currency). Unlike a status-only comparison, it compares complete group
+records, including positions, decoded source fields and amounts. Missing
+groups are null. The report explicitly preserves both receipt digests and
+policy verdicts. Either policy denial is a valid review result with exit 3;
+malformed or inconsistent evidence fails before output. This still performs
+two complete reconciliations: the index avoids repeated scans of the
+verified group reports, not replay of the original sources.

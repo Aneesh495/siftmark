@@ -94,12 +94,61 @@ def reconcile-command [left: path, right: path, schema: any, grouped: bool, rece
     }
     let verification = {verified: true, receipt_sha256: $sealed.receipt_sha256, group_count: ($report | length)}
     let result = if $has_policy { $verification | insert policy_passed $decision.passed } else { $verification }
-    {encoded: ($result | to json --raw), denied: $denied}
+    {encoded: ($result | to json --raw), denied: $denied, sealed: $sealed}
 }
 
 def main [left: path, right: path, --schema: path, --grouped, --receipt, --verify-receipt: path, --expected-sha256: string, --policy: path] {
     let result = try {
         reconcile-command $left $right $schema $grouped $receipt $verify_receipt $expected_sha256 $policy
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    if $result.denied {
+        print $result.encoded
+        exit 3
+    }
+    $result.encoded
+}
+
+# Compare two fully replayed snapshots using the exact currency-qualified key.
+# The original lineage is part of evidence, even when the status is unchanged.
+def compare-snapshots [previous: record, current: record]: nothing -> record {
+    if $previous.implementation != $current.implementation or $previous.mode != $current.mode or $previous.sources.schema != $current.sources.schema or ($previous.sources.policy? != $current.sources.policy?) {
+        error make {msg: "comparison requires identical evaluator, mode, schema and policy"}
+    }
+    let old = ($previous.report | each {|row| {id: $row.id, currency: $row.currency, side: "previous", evidence: $row}})
+    let new = ($current.report | each {|row| {id: $row.id, currency: $row.currency, side: "current", evidence: $row}})
+    let tagged = ($old | append $new)
+    let groups = if ($tagged | is-empty) { [] } else { $tagged | group-by id currency --to-table }
+    let all = ($groups | each {|group|
+        let a = ($group.items | where side == "previous")
+        let b = ($group.items | where side == "current")
+        let before = if ($a | is-empty) { null } else { $a.0.evidence }
+        let after = if ($b | is-empty) { null } else { $b.0.evidence }
+        let kind = if $before == null { "added" } else if $after == null { "removed" } else if $before == $after { "unchanged" } else { "changed" }
+        {id: $group.id, currency: $group.currency, change: $kind, previous: $before, current: $after}
+    })
+    let changes = ($all | where change != "unchanged" | sort-by id currency)
+    {
+        format: "siftmark-comparison-v1"
+        previous_sha256: $previous.receipt_sha256
+        current_sha256: $current.receipt_sha256
+        previous_policy_passed: ($previous.policy?.passed?)
+        current_policy_passed: ($current.policy?.passed?)
+        unchanged_count: (($all | length) - ($changes | length))
+        changes: $changes
+    }
+}
+
+# Both receipts must match exact native full replays before any comparison is
+# emitted. A denied policy is valid evidence, not a malformed receipt.
+def "main compare" [previous_left: path, previous_right: path, previous_receipt: path, current_left: path, current_right: path, current_receipt: path, --schema: path, --grouped, --policy: path, --previous-sha256: string, --current-sha256: string] {
+    let result = try {
+        let before = (reconcile-command $previous_left $previous_right $schema $grouped false $previous_receipt $previous_sha256 $policy)
+        let after = (reconcile-command $current_left $current_right $schema $grouped false $current_receipt $current_sha256 $policy)
+        let report = (compare-snapshots $before.sealed $after.sealed)
+        {encoded: ($report | to json --raw), denied: ($before.denied or $after.denied)}
     } catch {|error|
         print --stderr $error.msg
         exit 2

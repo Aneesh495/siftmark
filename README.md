@@ -209,3 +209,38 @@ its authenticity.
 
 An allowed result only means the supplied review thresholds were met.
 The tool does not authorize, initiate, approve or mutate any payment.
+
+### Compare two verified snapshots
+
+Create a receipt for each time point using the same runtime, evaluator,
+mapping, mode and optional review policy. Supply each original pair of
+exports alongside its receipt:
+
+```sh
+.build/nu --no-config-file siftmark.nu fixtures/invoices.json fixtures/settlements.json \
+  --receipt > previous.json
+.build/nu --no-config-file siftmark.nu fixtures/split-invoices.json fixtures/split-settlements.json \
+  --receipt > current.json
+.build/nu --no-config-file siftmark.nu compare \
+  fixtures/invoices.json fixtures/settlements.json previous.json \
+  fixtures/split-invoices.json fixtures/split-settlements.json current.json
+```
+
+Both complete receipts are verified by native replay, before the indexed
+comparison runs. If independently acquired receipts' digests are available,
+pass `--previous-sha256 HEX` and `--current-sha256 HEX`. The comparison result
+includes both verified receipt digests, both policy verdicts (null without a
+policy), an unchanged group count, and sorted added, removed or changed
+groups with the complete previous and current evidence. A group whose status
+is unchanged can still change because of row positions, amounts, or mapped
+source fields. Byte-only changes that preserve the complete decoded group
+are reflected in receipt digests, not invented group changes. IDs remain
+currency-qualified; absent groups are null.
+
+The shared `--schema`, `--grouped` and `--policy` flags apply to both
+snapshots. Different evaluator, schema, mode or policy identities, mismatched
+receipts or malformed data fail without partial results (exit 2). A valid
+comparison exits 3 if either review policy denied its snapshot; both results
+remain inspectable. It exits 0 otherwise. This is a change-set over two full
+replays, not an incremental engine that avoids reading original data, nor
+permission to make a financial adjustment.

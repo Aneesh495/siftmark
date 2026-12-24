@@ -57,3 +57,16 @@ complete native result and never overflow or silently net across currencies.
 An invalid policy emits no report. Exact policy bytes and evaluator are
 bound in evidence; a denial receipt verifies as a denial and a rehashed
 false decision fails replay.
+
+## Source-verified snapshot change-set acceptance
+
+Two original input pairs and exact replayable receipts must be supplied.
+An independent Python dictionary keyed by (id, currency) compares full
+native groups and verifies both receipt digests, sorted changes, and
+unchanged counts. Test twelve seeded randomized strict/grouped snapshot
+pairs, empty inputs, same-status changes including mapped source values,
+semantically unchanged input with different raw bytes, and added/removed
+groups. Reject tampering on either side, even after independently rehashing,
+an incorrect expected digest, or incompatible source/mode/policy evidence
+without partial output. Either valid denial must retain exit 3 and both
+policy verdicts. Native comparison is not an incremental source scan.

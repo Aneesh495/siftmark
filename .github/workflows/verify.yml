@@ -35,3 +35,10 @@ jobs:
             --expected-sha256 "$digest" > replay.json || status=$?
           test "$status" -eq 3
           python -c 'import json; r=json.load(open("replay.json")); assert r["verified"] and r["policy_passed"] is False and r["group_count"] == 6'
+
+      - name: Compare two independently replayed snapshots
+        run: |
+          .build/nu --no-config-file siftmark.nu fixtures/invoices.json fixtures/settlements.json --receipt > previous.json
+          .build/nu --no-config-file siftmark.nu fixtures/split-invoices.json fixtures/split-settlements.json --receipt > current.json
+          .build/nu --no-config-file siftmark.nu compare fixtures/invoices.json fixtures/settlements.json previous.json fixtures/split-invoices.json fixtures/split-settlements.json current.json > changes.json
+          python -c 'import json; a=json.load(open("previous.json")); b=json.load(open("current.json")); c=json.load(open("changes.json")); assert c["previous_sha256"] == a["receipt_sha256"] and c["current_sha256"] == b["receipt_sha256"] and c["changes"]'
