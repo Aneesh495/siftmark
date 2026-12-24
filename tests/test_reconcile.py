@@ -104,3 +104,25 @@ class NativeTests(unittest.TestCase):
             left, right = generate(), generate()
             with self.subTest(seed=seed):
                 self.check_pair(left, right)
+
+
+    def test_indexed_groups_preserve_collision_free_keys_and_lineage(self):
+        keys = ['x|EUR', 'x', '["x","EUR"]', 'a:b', 'a"b', 'a\\b', 'comma,bracket]', 'é', '🍎']
+        left = [{"id": key, "currency": currency, "amount_minor": i}
+                for i, key in enumerate(keys) for currency in ("USD", "EUR")]
+        right = [{"id": key, "currency": currency, "amount_minor": -i}
+                 for i, key in enumerate(keys[::-1]) for currency in ("USD", "EUR")]
+        left += [dict(left[2]), dict(left[2])]
+        right += [dict(right[-1])]
+        self.check_pair(left, right)
+
+    def test_wide_population_matches_independent_grouping(self):
+        # Thousands of distinct reconciliation keys must remain within the
+        # ordinary CLI test budget; no loss or duplicate merging is tolerated.
+        left = [{"id": f"key-{i:05}", "currency": "USD", "amount_minor": i - 3000}
+                for i in range(3500)]
+        right = [{"id": f"key-{i:05}", "currency": "USD", "amount_minor": i - 3000}
+                 for i in range(1750, 5250)]
+        left += [dict(left[0]), dict(left[3200])]
+        right += [dict(right[-1]), dict(right[200])]
+        self.check_pair(left, right)

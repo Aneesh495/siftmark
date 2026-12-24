@@ -44,3 +44,15 @@ flowchart LR
 ```
 
 Progress: planning and native toolchain preflight, not a published release.
+
+### One indexed pass
+
+Typed validation tags each row with its ledger side and original position.
+Native `group-by id currency --to-table` indexes the separate typed identity
+columns, avoiding delimiter-concatenation ambiguities and repeated full-ledger
+scans per unique key. The
+classifier reads only the members of its group, sorts each side by position,
+and sorts the resulting groups by their original identifier and currency.
+The independent oracle checks the whole ordered output, including adversarial
+identifiers, duplicate lineage and thousands of different keys. Benchmark
+numbers include validation, grouping, JSON parsing and native process startup.

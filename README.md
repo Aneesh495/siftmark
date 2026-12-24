@@ -37,3 +37,14 @@ are future work.
 The independent Python tests are verification only; all reconciliation and
 input validation are executed by native Nushell. The current comparison is
 bounded to exact keys with no aggregation or automatic adjustments.
+
+### Wide-ledger reconciliation
+
+The core builds one native Nushell group index over both ledgers. The group uses the native two-column identifier and currency key, so
+delimiters, quotes and Unicode in identifiers cannot collide. Each group retains the original
+per-ledger positions, including duplicates. Output groups are sorted by the
+original identifier and currency; the index avoids scanning both full ledgers
+for every distinct key. Run `make bench` for an end-to-end native CLI benchmark
+with deterministic wide synthetic ledgers, repeated timings, and independent
+Python-oracle verification of every result. No fixed runtime or speedup is
+claimed across machines.

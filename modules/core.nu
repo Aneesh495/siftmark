@@ -37,10 +37,12 @@ export def typed-rows [rows: any, side: string]: nothing -> list {
     }
 }
 
-def lineage [rows: list, key: record]: nothing -> list {
-    $rows | where {|row|
-        ($row.id == $key.id) and ($row.currency == $key.currency)
-    } | each {|row| {position: $row.position, amount_minor: $row.amount_minor}}
+def lineage [members: list, side: string]: nothing -> list {
+    let selected = ($members | where {|row| $row.side == $side})
+    if ($selected | is-empty) { return [] }
+    $selected | sort-by position | each {|row|
+        {position: $row.position, amount_minor: $row.amount_minor}
+    }
 }
 
 # Compare exact currency-qualified identifiers, rejecting ambiguity rather
@@ -48,12 +50,17 @@ def lineage [rows: list, key: record]: nothing -> list {
 export def reconcile [left: any, right: any]: nothing -> list {
     let a = (typed-rows $left "left")
     let b = (typed-rows $right "right")
-    let all = ($a | append $b)
+    let left_tagged = ($a | each {|row| $row | insert side "left"})
+    let right_tagged = ($b | each {|row| $row | insert side "right"})
+    let all = ($left_tagged | append $right_tagged)
     if ($all | is-empty) { return [] }
-    let keys = ($all | select id currency | uniq | sort-by id currency)
-    $keys | each {|key|
-        let l = (lineage $a $key)
-        let r = (lineage $b $key)
+    # One index over all source rows, rather than rescanning both ledgers for
+    # every distinct key. Sort only the returned groups and their own lineage.
+    let groups = ($all | group-by id currency --to-table)
+    $groups | each {|group|
+        let members = $group.items
+        let l = (lineage $members "left")
+        let r = (lineage $members "right")
         let status = if (($l | length) > 1) or (($r | length) > 1) {
             "ambiguous"
         } else if ($l | is-empty) {
@@ -65,6 +72,6 @@ export def reconcile [left: any, right: any]: nothing -> list {
         } else {
             "changed"
         }
-        {id: $key.id, currency: $key.currency, status: $status, left: $l, right: $r}
-    }
+        {id: $group.id, currency: $group.currency, status: $status, left: $l, right: $r}
+    } | sort-by id currency
 }
