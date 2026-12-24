@@ -2,12 +2,15 @@ MAKEFLAGS += --no-print-directory
 PYTHON ?= python3
 NU ?= $(CURDIR)/.build/nu
 
-.PHONY: bootstrap test demo mapped-demo batch-demo bench
+.PHONY: bootstrap test native-test demo mapped-demo batch-demo bench
 bootstrap:
 	./scripts/bootstrap-nu.sh
 
-test:
+native-test:
 	@test "$$($(NU) --version)" = "0.118.0"
+	@$(NU) --no-config-file tests/native-summary.nu
+
+test: native-test
 	NU="$(NU)" $(PYTHON) -m unittest discover -s tests -v
 
 demo:
