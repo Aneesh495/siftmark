@@ -18,3 +18,8 @@ mapped-demo:
 
 bench:
 	@NU="$(NU)" $(PYTHON) scripts/benchmark_reconcile.py
+
+.PHONY: package
+package:
+	$(PYTHON) scripts/package_source.py dist/siftmark-source.tar.gz
+	cd dist && sha256sum siftmark-source.tar.gz > SHA256SUMS

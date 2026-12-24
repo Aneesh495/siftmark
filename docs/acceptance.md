@@ -70,3 +70,15 @@ groups. Reject tampering on either side, even after independently rehashing,
 an incorrect expected digest, or incompatible source/mode/policy evidence
 without partial output. Either valid denial must retain exit 3 and both
 policy verdicts. Native comparison is not an incremental source scan.
+
+## Source distribution acceptance
+
+`make package` uses an explicit manifest. When adding a shipped source file,
+update that manifest in the same change. The standard suite checks that
+untracked fixture JSON stays out, that a copied source tree produces the same
+archive bytes, and that a symlinked installation in a directory with spaces
+produces byte-identical receipts, replays, compares and preserves denial codes.
+Missing/wrong runtime and symlinked source files fail closed; replay rejects a
+changed evaluator. CI independently extracts the archive and uses its own
+offline bootstrap from the verified upstream asset, runs the complete native
+suite and compares a second source distribution byte-for-byte.

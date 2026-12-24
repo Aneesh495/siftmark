@@ -30,7 +30,7 @@ row-level receipts, not a dashboard or a database service.
    cross-key/composite matches remain out of scope.
 4. Policy gate and deterministic report manifests. Bind exact input bytes and
    mapping rules to a report, independently replay the comparison.
-5. Incremental comparison, artifact output, documented automation workflows
+5. Source-verified snapshot comparison, artifact output, documented automation workflows
    and clean native Linux installation/checks. Explicitly distinguish observed
    reconciliation from guarantees of source authenticity.
 
@@ -44,8 +44,10 @@ flowchart LR
   D --> V[Policy and offline replay]
 ```
 
-Progress: native typed ingestion, explicit grouped settlement and exact receipt replay implemented;
-Policy and installation are still pending. Not a published release.
+The native CLI implements all five stages: typed ingestion, exact settlement
+groups, source-bound receipts, review policies, full-replay change sets, and
+a relocatable Linux source distribution. The deployment boundary is the local
+installation, not a server or financial execution service.
 
 ### One indexed pass
 
@@ -159,3 +161,13 @@ policy verdicts. Either policy denial is a valid review result with exit 3;
 malformed or inconsistent evidence fails before output. This still performs
 two complete reconciliations: the index avoids repeated scans of the
 verified group reports, not replay of the original sources.
+
+## Distribution boundary
+
+The shell launcher only resolves its installation and enforces the pinned
+interpreter version. It delegates every reconciliation and comparison to the
+same native Nushell CLI. A source-only USTAR/gzip archive contains explicitly
+listed paths with fixed metadata; a separately checksum-verified upstream
+Nushell archive supplies the runtime. A clean extraction needs neither Git nor
+an existing repository checkout. The test runner is not required for normal CLI
+execution.

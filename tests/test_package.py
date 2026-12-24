@@ -1,0 +1,99 @@
+"""Test the distributed entry point and deterministic source archive."""
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+NU = Path(os.environ.get("NU", ROOT / ".build/nu")).resolve()
+
+
+class PackageTests(unittest.TestCase):
+    def run_package(self, source, dest):
+        result = subprocess.run(["python3", str(source / "scripts/package_source.py"), str(dest)],
+                                cwd=dest.parent, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return dest.read_bytes()
+
+    def run_cli(self, entry, cwd, *args):
+        return subprocess.run([str(entry), *map(str, args)], cwd=cwd,
+                              capture_output=True, text=True, timeout=15)
+
+    def test_source_archive_is_reproducible_and_relocatable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = self.run_package(ROOT, root / "one.tar.gz")
+            relocated = root / "installation with spaces"
+            relocated.mkdir()
+            with tarfile.open(fileobj=io.BytesIO(original), mode="r:gz") as tf:
+                names = tf.getnames()
+                self.assertEqual(names, sorted(names))
+                self.assertTrue(all(n.startswith("siftmark/") and "/.build/" not in n
+                                    and "/.git/" not in n for n in names))
+                self.assertTrue(all(m.isfile() and m.uid == m.gid == m.mtime == 0 for m in tf.getmembers()))
+                tf.extractall(relocated, filter="data")
+            installed = relocated / "siftmark"
+            (installed / "fixtures/private-ledger.json").write_text('{"private": true}')
+            self.assertEqual(original, self.run_package(installed, root / "two.tar.gz"))
+            (installed / "fixtures/private-ledger.json").unlink()
+            # The runtime remains external to the source archive.
+            (installed / ".build").mkdir()
+            shutil.copy2(NU, installed / ".build/nu")
+            link = root / "siftmark link"
+            link.symlink_to(installed / "bin/siftmark")
+            fixtures = ROOT / "fixtures"
+            a, b = fixtures / "invoices.json", fixtures / "settlements.json"
+            base = subprocess.run([str(NU), "--no-config-file", str(ROOT / "siftmark.nu"),
+                                   str(a), str(b), "--receipt"], cwd=root, capture_output=True,
+                                  text=True, timeout=15)
+            copied = self.run_cli(link, root, a, b, "--receipt")
+            self.assertEqual(base.returncode, 0, base.stderr)
+            self.assertEqual(copied.returncode, 0, copied.stderr)
+            self.assertEqual(base.stdout, copied.stdout)
+            receipt = root / "receipt.json"
+            receipt.write_text(copied.stdout)
+            replay = self.run_cli(link, root, a, b, "--verify-receipt", receipt,
+                                  "--expected-sha256", json.loads(copied.stdout)["receipt_sha256"])
+            self.assertEqual(replay.returncode, 0, replay.stderr)
+            self.assertTrue(json.loads(replay.stdout)["verified"])
+            delta = self.run_cli(link, root, "compare", a, b, receipt, a, b, receipt)
+            self.assertEqual(delta.returncode, 0, delta.stderr)
+            self.assertEqual(json.loads(delta.stdout)["changes"], [])
+            denial = self.run_cli(link, root, a, b, "--policy", fixtures / "policy-review.json", "--receipt")
+            self.assertEqual(denial.returncode, 3, denial.stderr)
+            self.assertFalse(json.loads(denial.stdout)["policy"]["passed"])
+            (installed / "modules/core.nu").write_text((installed / "modules/core.nu").read_text() + "\n# changed\n")
+            tamper = self.run_cli(link, root, a, b, "--verify-receipt", receipt)
+            self.assertEqual(tamper.returncode, 2, tamper.stderr)
+            self.assertEqual(tamper.stdout.strip(), "")
+
+    def test_runtime_gate_and_source_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = self.run_package(ROOT, root / "source.tar.gz")
+            with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tf:
+                tf.extractall(root, filter="data")
+            source = root / "siftmark"
+            entry = source / "bin/siftmark"
+            result = self.run_cli(entry, root, "--help")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("bootstrap", result.stderr)
+            (source / ".build").mkdir()
+            fake = source / ".build/nu"
+            fake.write_text("#!/bin/sh\necho 0.117.0\n")
+            fake.chmod(0o755)
+            result = self.run_cli(entry, root, "--help")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("0.118.0", result.stderr)
+            (source / "modules/core.nu").unlink()
+            (source / "modules/core.nu").symlink_to(ROOT / "modules/core.nu")
+            bad = root / "bad.tar.gz"
+            result = subprocess.run(["python3", str(source / "scripts/package_source.py"), str(bad)],
+                                    capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(bad.exists())

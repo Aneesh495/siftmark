@@ -244,3 +244,28 @@ comparison exits 3 if either review policy denied its snapshot; both results
 remain inspectable. It exits 0 otherwise. This is a change-set over two full
 replays, not an incremental engine that avoids reading original data, nor
 permission to make a financial adjustment.
+
+### Relocatable Linux source distribution
+
+`make package` creates `dist/siftmark-source.tar.gz` and `dist/SHA256SUMS`.
+The archive contains the Nushell evaluator, launch script, fixtures, documentation
+and verification suite, not a bundled interpreter or Git checkout. Builds from
+the same source bytes produce the same archive bytes (fixed member order,
+metadata and gzip timestamp).
+
+```sh
+(cd dist && sha256sum -c SHA256SUMS)
+tar -xzf dist/siftmark-source.tar.gz -C /your/install/location
+cd /your/install/location/siftmark
+# Optional NU_ARCHIVE=/absolute/path/to/verified-Nushell-release.tar.gz for offline installation.
+make bootstrap
+make test
+./bin/siftmark fixtures/invoices.json fixtures/settlements.json --receipt
+```
+
+The launcher also works through a symlink from any working directory. Paths
+passed by the caller remain relative to that directory. The Linux x86-64 GNU
+runtime is downloaded or supplied separately, checked against the pinned public
+release SHA-256 and version, and installed beneath the extracted directory.
+It is not placed on PATH globally. Policy denial (3) and malformed evidence (2)
+retain their original exit codes, including through the launcher.

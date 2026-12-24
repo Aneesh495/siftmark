@@ -42,3 +42,17 @@ jobs:
           .build/nu --no-config-file siftmark.nu fixtures/split-invoices.json fixtures/split-settlements.json --receipt > current.json
           .build/nu --no-config-file siftmark.nu compare fixtures/invoices.json fixtures/settlements.json previous.json fixtures/split-invoices.json fixtures/split-settlements.json current.json > changes.json
           python -c 'import json; a=json.load(open("previous.json")); b=json.load(open("current.json")); c=json.load(open("changes.json")); assert c["previous_sha256"] == a["receipt_sha256"] and c["current_sha256"] == b["receipt_sha256"] and c["changes"]'
+
+      - name: Verify relocatable source release and offline native bootstrap
+        run: |
+          make package
+          (cd dist && sha256sum -c SHA256SUMS)
+          temp=$(mktemp -d)
+          tar -xzf dist/siftmark-source.tar.gz -C "$temp"
+          runtime=$(realpath .build/nu-0.118.0-x86_64-unknown-linux-gnu.tar.gz)
+          (cd "$temp/siftmark" && NU_ARCHIVE="$runtime" make bootstrap && make test && make package)
+          cmp dist/siftmark-source.tar.gz "$temp/siftmark/dist/siftmark-source.tar.gz"
+          ln -s "$temp/siftmark/bin/siftmark" "$temp/cli"
+          (cd "$temp" && ./cli siftmark/fixtures/invoices.json siftmark/fixtures/settlements.json --receipt > installed.json)
+          (cd "$temp" && ./cli siftmark/fixtures/invoices.json siftmark/fixtures/settlements.json --verify-receipt installed.json > verified.json)
+          python -c 'import json,sys; assert json.load(open(sys.argv[1]))["verified"]' "$temp/verified.json"

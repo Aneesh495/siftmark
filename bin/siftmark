@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Resolve the actual installation, not the caller's directory or a symlink.
+set -euo pipefail
+entry="$(readlink -f -- "$0")"
+root="$(cd -- "$(dirname -- "$entry")/.." && pwd)"
+nu="$root/.build/nu"
+if [[ ! -x "$nu" || ! -f "$nu" ]]; then
+    echo "Pinned runtime missing; run make bootstrap in $root" >&2
+    exit 2
+fi
+if [[ "$("$nu" --version)" != 0.118.0 ]]; then
+    echo "Siftmark requires Nushell 0.118.0; rerun make bootstrap." >&2
+    exit 2
+fi
+exec "$nu" --no-config-file "$root/siftmark.nu" "$@"
