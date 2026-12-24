@@ -2,7 +2,7 @@ MAKEFLAGS += --no-print-directory
 PYTHON ?= python3
 NU ?= $(CURDIR)/.build/nu
 
-.PHONY: bootstrap test demo mapped-demo bench
+.PHONY: bootstrap test demo mapped-demo batch-demo bench
 bootstrap:
 	./scripts/bootstrap-nu.sh
 
@@ -15,6 +15,9 @@ demo:
 
 mapped-demo:
 	@$(NU) --no-config-file siftmark.nu fixtures/mapped-invoices.csv fixtures/mapped-settlements.json --schema fixtures/mapped-schema.json
+
+batch-demo:
+	@$(NU) --no-config-file siftmark.nu batch fixtures/batch.json
 
 bench:
 	@NU="$(NU)" $(PYTHON) scripts/benchmark_reconcile.py

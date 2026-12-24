@@ -201,3 +201,20 @@ matching result. Receipts are version-bound to evaluator bytes. Upgrading
 Siftmark requires an explicit fresh reconciliation or retention of the
 original evaluator for historical replay. A digest proves deterministic
 equality, not authority, signature, or permission to authorize a payment.
+
+## Ordered batch receipts
+
+A batch manifest declares an ordered set of independent reconciliations.
+Each path is resolved relative to the manifest directory, each job passes the
+existing strict ingestion/reconciliation/policy pipeline, and each result
+retains its own sealed receipt. The enclosing digest binds the raw manifest,
+evaluator and ordered receipts. A reused resolved path is compared across
+its captured source identities; source drift or malformed inputs abort the
+whole batch. A policy denial is evidence, not malformed input.
+
+```text
+bounded manifest -> validate all names and paths
+       -> ordered native reconciliations (sealed receipts)
+       -> compare reused source identities and evaluator
+       -> batch digest + complete result or no output
+```

@@ -43,6 +43,13 @@ jobs:
           .build/nu --no-config-file siftmark.nu compare fixtures/invoices.json fixtures/settlements.json previous.json fixtures/split-invoices.json fixtures/split-settlements.json current.json > changes.json
           python -c 'import json; a=json.load(open("previous.json")); b=json.load(open("current.json")); c=json.load(open("changes.json")); assert c["previous_sha256"] == a["receipt_sha256"] and c["current_sha256"] == b["receipt_sha256"] and c["changes"]'
 
+      - name: Verify ordered batch demo and exact replay
+        run: |
+          make batch-demo > batch.json
+          digest=$(python -c 'import json; r=json.load(open("batch.json")); assert r["passed"] and len(r["jobs"]) == 3; print(r["batch_sha256"])')
+          .build/nu --no-config-file siftmark.nu batch fixtures/batch.json --verify-batch batch.json --expected-sha256 "$digest" > batch-replay.json
+          python -c 'import json; r=json.load(open("batch-replay.json")); assert r["verified"] and r["job_count"] == 3'
+
       - name: Verify relocatable source release and offline native bootstrap
         run: |
           make package
