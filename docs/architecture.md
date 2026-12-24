@@ -56,3 +56,26 @@ and sorts the resulting groups by their original identifier and currency.
 The independent oracle checks the whole ordered output, including adversarial
 identifiers, duplicate lineage and thousands of different keys. Benchmark
 numbers include validation, grouping, JSON parsing and native process startup.
+
+## Explicit ingestion boundary
+
+```text
+versioned schema (per-side format, 3 distinct field mappings, allowed extras)
+                  │
+                  ├── strict JSON parse + duplicate/nested field count
+                  └── strict CSV grammar + header-as-record + row width
+                              │
+               canonical typed row + whole decoded source record
+                              │
+              indexed native comparison + position/source lineage
+```
+
+All three business columns remain typed, exact and currency-qualified. CSV
+never infers numeric IDs: only the declared minor-unit field is converted,
+after verifying canonical integer text and signed 64-bit range. JSON uses
+native integer values. Extras are explicitly declared and carried intact, not
+silently ignored. This version accepts only flat scalar JSON extras in a
+lossless supported subset. A malformed file, mapping, header, or row returns
+an error before any report. The original decoded source is preserved per
+lineage item; exact byte identity and mapping provenance will be bound to a
+receipt in a later iteration.

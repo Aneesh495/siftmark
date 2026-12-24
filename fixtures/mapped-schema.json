@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "left": {
+    "format": "csv",
+    "id": "invoice.no",
+    "currency": "ccy",
+    "amount_minor": "minor",
+    "extra": ["memo"]
+  },
+  "right": {
+    "format": "json",
+    "id": "external",
+    "currency": "iso",
+    "amount_minor": "paid_minor",
+    "extra": ["description"]
+  }
+}

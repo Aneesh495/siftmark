@@ -19,3 +19,5 @@ jobs:
       - run: make bootstrap
       - run: make test
       - run: make demo > receipt.json && python -m json.tool receipt.json >/dev/null
+
+      - run: make mapped-demo > mapped-receipt.json && python -m json.tool mapped-receipt.json >/dev/null

@@ -1,0 +1,6 @@
+invoice.no,ccy,minor,memo
+0007,USD,10000,"July, recurring"
+0008,USD,-1200,credit
+0007,EUR,10000,foreign currency
+0009,USD,30,duplicate
+0009,USD,30,duplicate

@@ -1,0 +1,6 @@
+[
+  {"external":"0007","iso":"USD","paid_minor":10000,"description":"matched"},
+  {"external":"0008","iso":"USD","paid_minor":-1199,"description":"difference"},
+  {"external":"0007","iso":"EUR","paid_minor":10000,"description":null},
+  {"external":"0010","iso":"GBP","paid_minor":1,"description":"unmatched"}
+]

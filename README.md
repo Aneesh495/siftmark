@@ -48,3 +48,41 @@ for every distinct key. Run `make bench` for an end-to-end native CLI benchmark
 with deterministic wide synthetic ledgers, repeated timings, and independent
 Python-oracle verification of every result. No fixed runtime or speedup is
 claimed across machines.
+
+### Map different CSV and JSON exports
+
+Use an explicit version-one mapping when the sources have different column
+names. Nothing is inferred from an ID's appearance or from a file suffix.
+
+```sh
+make mapped-demo
+.build/nu --no-config-file siftmark.nu fixtures/mapped-invoices.csv \
+  fixtures/mapped-settlements.json --schema fixtures/mapped-schema.json
+```
+
+Each side declares `format` (`csv` or `json`), three source fields for
+`id`, `currency`, and `amount_minor`, and an explicit list of `extra`
+columns (which may be empty). See [the fixture mapping](fixtures/mapped-schema.json).
+Names must be distinct, nonempty and match each input row/header exactly.
+The comparison's business key remains the pair (ID, currency); this version
+does not infer composite keys or aggregate duplicate rows.
+
+CSV has a header, comma delimiters, quoted cells with doubled quotes, and LF
+or CRLF record separators. Quoted line breaks are preserved; ragged rows,
+malformed quotes, blank records and duplicate/unexpected headers fail before
+comparison. All cells are first read as text, so `0007` remains distinct
+from `7`. Amounts must be canonical signed base-ten integer text (no leading
+zero padding, plus sign, whitespace, decimals or exponent); JSON amounts
+must already be integers. Both must fit signed 64-bit minor units. JSON extras
+may be strings, signed integers, booleans, or null; nested and floating extras
+are deliberately rejected rather than coerced. Only regular valid UTF-8 files
+are read.
+
+Mapped results add the original decoded source record as `source` on each
+lineage row. CSV amounts therefore remain their original strings in this
+record, alongside the typed `amount_minor` used for comparison. Input
+positions count data records (not physical CSV lines); every row is retained
+exactly once, including duplicates and quoted multiline records. This preserves
+decoded field values, not exact serialized bytes. A later receipt binds the
+raw source bytes, mapping and result; this command never writes or modifies
+the inputs. The original two-JSON-file command and output remain unchanged.
