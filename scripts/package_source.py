@@ -20,11 +20,11 @@ MANIFEST = (
     "fixtures/mapped-schema.json", "fixtures/mapped-settlements.json",
     "fixtures/policy-review.json", "fixtures/settlements.json",
     "fixtures/split-invoices.json", "fixtures/split-settlements.json",
-    "modules/core.nu", "modules/ingest.nu", "modules/policy.nu",
+    "modules/core.nu", "modules/ingest.nu", "modules/policy.nu", "modules/summary.nu",
     "scripts/benchmark_reconcile.py", "scripts/bootstrap-nu.sh",
     "scripts/package_source.py", "tests/test_compare.py", "tests/test_grouped.py",
     "tests/test_package.py", "tests/test_policy.py", "tests/test_receipts.py", "tests/test_audit.py", "tests/test_batch.py",
-    "tests/test_reconcile.py", "tests/test_schema.py",
+    "tests/test_reconcile.py", "tests/test_schema.py", "tests/native-summary.nu",
 )
 EXECUTABLE = {"bin/siftmark", "scripts/bootstrap-nu.sh"}
 

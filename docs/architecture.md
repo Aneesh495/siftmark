@@ -228,3 +228,12 @@ all policies and raw source identities, before narrowing the result. Within
 a page, each entry preserves job ID and per-job receipt digest. Exception
 priority, manifest order and literal currency-qualified IDs determine stable
 pages, independently of amounts. A filter never changes full-batch denial.
+
+The compact single and batch summary projections share the pure native
+`modules/summary.nu` implementation. It owns status counts, lineage row
+counts, currency partitions and the aggregate counts across jobs. The
+entrypoint still owns capture and full receipt replay; the summaries only
+consume already reconciled records. The module is included in implementation
+fingerprints. `make native-test` runs direct Nushell controls for empty,
+currency-separated, ambiguous, grouped, large cancellation and batch
+cases; `make test` adds the independent Python entrypoint oracle suite.

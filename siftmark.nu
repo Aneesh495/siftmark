@@ -1,9 +1,10 @@
 use modules/core.nu reconcile
 use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped object-field-count]
 use modules/policy.nu [parse-policy evaluate-policy]
+use modules/summary.nu [summary-for batch-summary-for]
 
 const ROOT = path self .
-const IMPLEMENTATION = ["siftmark.nu" "modules/core.nu" "modules/ingest.nu"]
+const IMPLEMENTATION = ["siftmark.nu" "modules/core.nu" "modules/ingest.nu" "modules/summary.nu"]
 
 def fingerprints [has_policy: bool]: nothing -> record {
     let paths = if $has_policy { $IMPLEMENTATION | append "modules/policy.nu" } else { $IMPLEMENTATION }
@@ -162,30 +163,11 @@ def "main compare" [previous_left: path, previous_right: path, previous_receipt:
 
 # Counts are dimensional (rows versus currency-qualified groups), not monetary
 # aggregates. A duplicate never disappears and currencies are never netted.
-def status-counts [rows: list]: nothing -> record {
-    [ambiguous changed group-balanced group-mismatch left-only matched right-only] | reduce -f {} {|status, acc|
-        $acc | insert $status ($rows | where {|r| $r.status == $status} | length)
-    }
-}
-
-def row-count [rows: list, side: string]: nothing -> int {
-    $rows | reduce -f 0 {|row, total| $total + ($row | get $side | length)}
-}
-
 def "main summary" [left: path, right: path, --schema: path, --grouped] {
     let result = try {
         let reconciled = (reconcile-command $left $right $schema $grouped false null null null)
         let rows = ($reconciled.encoded | from json --strict)
-        let currencies = if ($rows | is-empty) { [] } else {
-            $rows | group-by currency --to-table | sort-by currency | each {|g|
-                {currency: $g.currency, groups: ($g.items | length),
-                 left_rows: (row-count $g.items "left"), right_rows: (row-count $g.items "right"),
-                 status_counts: (status-counts $g.items)}
-            }
-        }
-        {format: "siftmark-summary-v1", mode: (if $grouped { "grouped" } else { "strict" }),
-         source_rows: {left: (row-count $rows "left"), right: (row-count $rows "right")},
-         group_count: ($rows | length), status_counts: (status-counts $rows), currencies: $currencies}
+        summary-for $rows $grouped
     } catch {|error|
         print --stderr $error.msg
         exit 2
@@ -478,47 +460,7 @@ def "main batch-review" [manifest: path, --verify-batch: path, --expected-sha256
 def "main batch-summary" [manifest: path, --verify-batch: path, --expected-sha256: string] {
     let result = try {
         let sealed = (verified-batch $manifest $verify_batch $expected_sha256)
-        mut jobs = []
-        mut job_currencies = []
-        for job in $sealed.jobs {
-            let rows = $job.receipt.report
-            if not ($rows | is-empty) {
-                let currency_groups = ($rows | group-by currency --to-table | each {|g|
-                    {currency: $g.currency, groups: ($g.items | length),
-                     left_rows: (row-count $g.items "left"), right_rows: (row-count $g.items "right"),
-                     status_counts: (status-counts $g.items)}
-                })
-                $job_currencies = ($job_currencies | append $currency_groups)
-            }
-            let policy_passed = if ("policy" in ($job.receipt | columns)) { $job.receipt.policy.passed } else { null }
-            $jobs = ($jobs | append {
-                id: $job.id, receipt_sha256: $job.receipt.receipt_sha256,
-                policy_passed: $policy_passed, group_count: ($rows | length),
-                source_rows: {left: (row-count $rows "left"), right: (row-count $rows "right")},
-                status_counts: (status-counts $rows)
-            })
-        }
-        let summaries = $jobs
-        let totals = ([ambiguous changed group-balanced group-mismatch left-only matched right-only] | reduce -f {} {|kind, acc|
-            $acc | insert $kind ($summaries | reduce -f 0 {|j, count| $count + ($j.status_counts | get $kind)})
-        })
-        let currencies = if ($job_currencies | is-empty) { [] } else {
-            $job_currencies | group-by currency --to-table | sort-by currency | each {|g|
-                let entries = $g.items
-                let counts = ([ambiguous changed group-balanced group-mismatch left-only matched right-only] | reduce -f {} {|kind, acc|
-                    $acc | insert $kind ($entries | reduce -f 0 {|j, n| $n + ($j.status_counts | get $kind)})
-                })
-                {currency: $g.currency, groups: ($entries | reduce -f 0 {|j,n| $n + $j.groups}),
-                 left_rows: ($entries | reduce -f 0 {|j,n| $n + $j.left_rows}),
-                 right_rows: ($entries | reduce -f 0 {|j,n| $n + $j.right_rows}), status_counts: $counts}
-            }
-        }
-        {encoded: ({format: "siftmark-batch-summary-v1", batch_sha256: $sealed.batch_sha256,
-                    passed: $sealed.passed, denied_ids: $sealed.denied_ids,
-                    job_count: ($summaries | length), group_count: ($summaries | reduce -f 0 {|j, n| $n + $j.group_count}),
-                    source_rows: {left: ($summaries | reduce -f 0 {|j, n| $n + $j.source_rows.left}),
-                                  right: ($summaries | reduce -f 0 {|j, n| $n + $j.source_rows.right})},
-                    status_counts: $totals, currencies: $currencies, jobs: $summaries} | to json --raw),
+        {encoded: (batch-summary-for $sealed | to json --raw),
          denied: (not $sealed.passed)}
     } catch {|error|
         print --stderr ($error.rendered? | default $error.msg)

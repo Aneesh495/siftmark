@@ -33,6 +33,8 @@ class PackageTests(unittest.TestCase):
             with tarfile.open(fileobj=io.BytesIO(original), mode="r:gz") as tf:
                 names = tf.getnames()
                 self.assertEqual(names, sorted(names))
+                self.assertIn("siftmark/tests/native-summary.nu", names)
+                self.assertIn("siftmark/modules/summary.nu", names)
                 self.assertTrue(all(n.startswith("siftmark/") and "/.build/" not in n
                                     and "/.git/" not in n for n in names))
                 self.assertTrue(all(m.isfile() and m.uid == m.gid == m.mtime == 0 for m in tf.getmembers()))
@@ -44,6 +46,9 @@ class PackageTests(unittest.TestCase):
             # The runtime remains external to the source archive.
             (installed / ".build").mkdir()
             shutil.copy2(NU, installed / ".build/nu")
+            native = subprocess.run(["make", "native-test"], cwd=installed,
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(native.returncode, 0, native.stderr)
             link = root / "siftmark link"
             link.symlink_to(installed / "bin/siftmark")
             fixtures = ROOT / "fixtures"
