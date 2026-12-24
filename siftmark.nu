@@ -299,7 +299,7 @@ def batch-path [root: string, input: any, label: string, optional: bool = false]
     }
     let full = ([$root $input] | path join | path expand --strict)
     let relative = ($full | path relative-to $root)
-    if ($relative | is-empty) or ($relative =~ '^..(?:/|$)') {
+    if ($relative | is-empty) or ($relative =~ '^\.\.(?:/|$)') {
         error make {msg: $"($label) resolves outside the manifest directory"}
     }
     $full
