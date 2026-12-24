@@ -192,3 +192,25 @@ def "main summary" [left: path, right: path, --schema: path, --grouped] {
     }
     $result | to json --raw
 }
+
+# A targeted review is bound to the entire original receipt before the
+# selected group is exposed. Missing and zero-value evidence stay distinct.
+def "main explain" [left: path, right: path, --verify-receipt: path, --id: string, --currency: string, --schema: path, --grouped, --expected-sha256: string, --policy: path] {
+    let result = try {
+        if $verify_receipt == null or $id == null or ($id | str trim | is-empty) or $currency == null or not ($currency =~ '^[A-Z]{3}$') {
+            error make {msg: "explain requires a receipt, nonempty id and uppercase currency"}
+        }
+        let verified = (reconcile-command $left $right $schema $grouped false $verify_receipt $expected_sha256 $policy)
+        let selected = ($verified.sealed.report | where {|row| $row.id == $id and $row.currency == $currency})
+        let found = not ($selected | is-empty)
+        {encoded: ({format: "siftmark-explanation-v1", receipt_sha256: $verified.sealed.receipt_sha256,
+                    found: $found, id: $id, currency: $currency,
+                    evidence: (if $found { $selected.0 } else { null })} | to json --raw),
+         denied: $verified.denied}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}

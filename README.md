@@ -278,3 +278,13 @@ source-row counts by currency and reconciliation status. Add `--schema` or
 zero-amount entries; they are not monetary totals and never net currencies.
 Empty ledgers produce zero counts and an empty currency list. Use the full
 report for per-group evidence.
+
+### Inspect one source-verified group
+
+`bin/siftmark explain invoices.json settlements.json --verify-receipt receipt.json --id INV-01 --currency USD`
+replays the complete original receipt before selecting an exact currency-qualified
+identifier (not a regex or path). Supply the original schema, mode and policy
+flags as needed and optionally `--expected-sha256`. Missing evidence is reported
+with `found: false` and `evidence: null`; a present zero amount is still evidence.
+An invalid or tampered receipt produces no output. A valid denied policy still
+returns the selected evidence with exit 3.

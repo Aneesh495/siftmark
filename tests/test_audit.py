@@ -77,3 +77,46 @@ class AuditTests(unittest.TestCase):
         r=self.cli("summary")
         self.assertEqual(r.returncode,2,r.stderr)
         self.assertEqual(r.stdout.strip(),"")
+
+    def test_explain_verified_exact_group_and_absence(self):
+        self.sources([row("a.b",1),row("a.b",2),row("a.b",7,"EUR")],
+                     [row("a.b",3),row("a.b",8,"EUR")])
+        for flags in [(),("--grouped",)]:
+            sealed=self.cli(None,*flags,"--receipt")
+            self.assertEqual(sealed.returncode,0,sealed.stderr)
+            receipt=self.root/"receipt.json"
+            receipt.write_text(sealed.stdout)
+            report=json.loads(sealed.stdout)
+            for key,currency in [("a.b","USD"),("a.b","EUR"),("a","USD")]:
+                r=self.cli("explain",*flags,"--verify-receipt",receipt,
+                           "--id",key,"--currency",currency)
+                self.assertEqual(r.returncode,0,r.stderr)
+                expected=next((g for g in report["report"] if (g["id"],g["currency"])==(key,currency)),None)
+                answer=json.loads(r.stdout)
+                self.assertEqual(answer,{"format":"siftmark-explanation-v1",
+                    "receipt_sha256":report["receipt_sha256"],"found":expected is not None,
+                    "id":key,"currency":currency,"evidence":expected})
+            self.b.write_text(json.dumps([row("a.b",999)]))
+            denied=self.cli("explain",*flags,"--verify-receipt",receipt,"--id","a.b","--currency","USD")
+            self.assertEqual(denied.returncode,2,denied.stderr)
+            self.assertEqual(denied.stdout.strip(),"")
+            self.sources([row("a.b",1),row("a.b",2),row("a.b",7,"EUR")],
+                         [row("a.b",3),row("a.b",8,"EUR")])
+
+    def test_explain_policy_denial_and_digest_mismatch(self):
+        self.sources([row("x",1)],[row("x",4)])
+        policy=self.root/"policy.json"
+        policy.write_text(json.dumps({"version":1,"status_budgets":{
+            s:0 for s in ["ambiguous","changed","group-mismatch","left-only","right-only"]},
+            "currency_budgets_minor":{"USD":0}}))
+        r=self.cli(None,"--policy",policy,"--receipt")
+        self.assertEqual(r.returncode,3,r.stderr)
+        receipt=self.root/"receipt.json"; receipt.write_text(r.stdout)
+        digest=json.loads(r.stdout)["receipt_sha256"]
+        args=("explain","--policy",policy,"--verify-receipt",receipt,"--id","x","--currency","USD")
+        good=self.cli(*args,"--expected-sha256",digest)
+        self.assertEqual(good.returncode,3,good.stderr)
+        self.assertEqual(json.loads(good.stdout)["evidence"]["status"],"changed")
+        bad=self.cli(*args,"--expected-sha256","0"*64)
+        self.assertEqual(bad.returncode,2,bad.stderr)
+        self.assertEqual(bad.stdout.strip(),"")
