@@ -393,3 +393,8 @@ new receipt digests. Receipt-byte changes can mark a job changed even if
 decoded group evidence is unchanged. Denial in either batch retains exit 3.
 Optional `--previous-sha256` and `--current-sha256` bind independently
 obtained batch digests.
+
+The verified batch summary also reports currency-specific group counts,
+original left/right row counts and status counts across all jobs. It does
+not combine amounts across currencies, and identical keys in different
+jobs remain separate evidence. An empty batch has an empty currency list.
