@@ -1,0 +1,7 @@
+[
+  {"id":"inv-101","currency":"USD","amount_minor":1500},
+  {"id":"inv-102","currency":"USD","amount_minor":7200},
+  {"id":"inv-103","currency":"EUR","amount_minor":500},
+  {"id":"inv-dup","currency":"USD","amount_minor":100},
+  {"id":"inv-dup","currency":"USD","amount_minor":100}
+]
