@@ -479,8 +479,17 @@ def "main batch-summary" [manifest: path, --verify-batch: path, --expected-sha25
     let result = try {
         let sealed = (verified-batch $manifest $verify_batch $expected_sha256)
         mut jobs = []
+        mut job_currencies = []
         for job in $sealed.jobs {
             let rows = $job.receipt.report
+            if not ($rows | is-empty) {
+                let currency_groups = ($rows | group-by currency --to-table | each {|g|
+                    {currency: $g.currency, groups: ($g.items | length),
+                     left_rows: (row-count $g.items "left"), right_rows: (row-count $g.items "right"),
+                     status_counts: (status-counts $g.items)}
+                })
+                $job_currencies = ($job_currencies | append $currency_groups)
+            }
             let policy_passed = if ("policy" in ($job.receipt | columns)) { $job.receipt.policy.passed } else { null }
             $jobs = ($jobs | append {
                 id: $job.id, receipt_sha256: $job.receipt.receipt_sha256,
@@ -493,12 +502,23 @@ def "main batch-summary" [manifest: path, --verify-batch: path, --expected-sha25
         let totals = ([ambiguous changed group-balanced group-mismatch left-only matched right-only] | reduce -f {} {|kind, acc|
             $acc | insert $kind ($summaries | reduce -f 0 {|j, count| $count + ($j.status_counts | get $kind)})
         })
+        let currencies = if ($job_currencies | is-empty) { [] } else {
+            $job_currencies | group-by currency --to-table | sort-by currency | each {|g|
+                let entries = $g.items
+                let counts = ([ambiguous changed group-balanced group-mismatch left-only matched right-only] | reduce -f {} {|kind, acc|
+                    $acc | insert $kind ($entries | reduce -f 0 {|j, n| $n + ($j.status_counts | get $kind)})
+                })
+                {currency: $g.currency, groups: ($entries | reduce -f 0 {|j,n| $n + $j.groups}),
+                 left_rows: ($entries | reduce -f 0 {|j,n| $n + $j.left_rows}),
+                 right_rows: ($entries | reduce -f 0 {|j,n| $n + $j.right_rows}), status_counts: $counts}
+            }
+        }
         {encoded: ({format: "siftmark-batch-summary-v1", batch_sha256: $sealed.batch_sha256,
                     passed: $sealed.passed, denied_ids: $sealed.denied_ids,
                     job_count: ($summaries | length), group_count: ($summaries | reduce -f 0 {|j, n| $n + $j.group_count}),
                     source_rows: {left: ($summaries | reduce -f 0 {|j, n| $n + $j.source_rows.left}),
                                   right: ($summaries | reduce -f 0 {|j, n| $n + $j.source_rows.right})},
-                    status_counts: $totals, jobs: $summaries} | to json --raw),
+                    status_counts: $totals, currencies: $currencies, jobs: $summaries} | to json --raw),
          denied: (not $sealed.passed)}
     } catch {|error|
         print --stderr ($error.rendered? | default $error.msg)
