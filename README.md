@@ -27,8 +27,7 @@ silently matched; unmatched and changed rows retain source row positions
 (zero-based). The strict JSON parser, structural field count and typed
 core reject duplicate object fields, comments, trailing commas, noninteger
 amounts and unknown field shapes. Currency tokens require uppercase three
-letters; ISO code validity, foreign exchange and grouped settlement rules
-are future work.
+letters; ISO code validity and foreign exchange are outside the current scope.
 
 ```sh
 .build/nu --no-config-file siftmark.nu fixtures/invoices.json fixtures/settlements.json
@@ -36,7 +35,7 @@ are future work.
 
 The independent Python tests are verification only; all reconciliation and
 input validation are executed by native Nushell. The current comparison is
-bounded to exact keys with no aggregation or automatic adjustments.
+bounded to exact keys and, by default, no aggregation or automatic adjustments.
 
 ### Wide-ledger reconciliation
 
@@ -65,7 +64,7 @@ Each side declares `format` (`csv` or `json`), three source fields for
 columns (which may be empty). See [the fixture mapping](fixtures/mapped-schema.json).
 Names must be distinct, nonempty and match each input row/header exactly.
 The comparison's business key remains the pair (ID, currency); this version
-does not infer composite keys or aggregate duplicate rows.
+does not infer composite keys or aggregate duplicate rows by default.
 
 CSV has a header, comma delimiters, quoted cells with doubled quotes, and LF
 or CRLF record separators. Quoted line breaks are preserved; ragged rows,
@@ -86,3 +85,32 @@ exactly once, including duplicates and quoted multiline records. This preserves
 decoded field values, not exact serialized bytes. A later receipt binds the
 raw source bytes, mapping and result; this command never writes or modifies
 the inputs. The original two-JSON-file command and output remain unchanged.
+
+
+### Explicit grouped settlement evidence
+
+```sh
+.build/nu --no-config-file siftmark.nu fixtures/split-invoices.json \
+  fixtures/split-settlements.json --grouped
+```
+
+Opt in with `--grouped` (also supported with `--schema`) when repeated
+entries for the *same* exact ID and currency are legitimate split or
+consolidated settlements. This is **group-level comparison only**: no
+payment-to-invoice allocation is inferred, even when the totals balance.
+
+Reports include `left_total_minor`, `right_total_minor`, and
+`difference_minor` (left minus right). A missing side is null, not zero;
+the difference is null when either side is absent. Groups with rows on
+both sides and multiple rows on at least one side are `group-balanced`
+or `group-mismatch`. The one-to-one and one-sided categories remain
+unchanged. Every original row and position remains visible. Without the
+flag, duplicate groups remain ambiguous, and the original report shape
+is unchanged.
+
+Each group total and each non-null difference must fit signed 64-bit
+minor units. Opposite signs are cancelled before monotone accumulation
+so a representable total is not rejected simply because a different
+source order would overflow an intermediate sum. Unrepresentable results
+fail the comparison without a partial report. No floating-point arithmetic,
+cross-currency netting, payment instructions, or automatic write-back.

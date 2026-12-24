@@ -1,0 +1,22 @@
+[
+  {
+    "id": "invoice-1",
+    "currency": "USD",
+    "amount_minor": 400
+  },
+  {
+    "id": "invoice-1",
+    "currency": "USD",
+    "amount_minor": 600
+  },
+  {
+    "id": "batch-2",
+    "currency": "USD",
+    "amount_minor": 480
+  },
+  {
+    "id": "invoice-1",
+    "currency": "EUR",
+    "amount_minor": 1000
+  }
+]

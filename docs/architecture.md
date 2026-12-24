@@ -25,8 +25,9 @@ row-level receipts, not a dashboard or a database service.
    treatment, source row positions and independent fixture oracle.
 2. Versioned schema and key mappings, explicit CSV/JSON ingestion, exact
    integer conversion and invalid-row diagnostics.
-3. Subset/composite matching, grouped settlement and split-payment evidence;
-   explain differences without concealing ambiguity.
+3. Explicit exact-key grouped settlement and split-payment evidence;
+   explain differences without inventing individual allocations. Inferred
+   cross-key/composite matches remain out of scope.
 4. Policy gate and deterministic report manifests. Bind exact input bytes and
    mapping rules to a report, independently replay the comparison.
 5. Incremental comparison, artifact output, documented automation workflows
@@ -43,7 +44,8 @@ flowchart LR
   D --> V[Policy and offline replay]
 ```
 
-Progress: planning and native toolchain preflight, not a published release.
+Progress: native typed ingestion and explicit grouped settlement implemented;
+source-bound receipts, policy and installation are still pending. Not a published release.
 
 ### One indexed pass
 
@@ -79,3 +81,20 @@ lossless supported subset. A malformed file, mapping, header, or row returns
 an error before any report. The original decoded source is preserved per
 lineage item; exact byte identity and mapping provenance will be bound to a
 receipt in a later iteration.
+
+
+## Group totals with exact signed arithmetic
+
+Default comparison still treats every duplicate group as ambiguous. In
+explicit grouped mode the native core separates nonnegative and negative
+amounts per ledger side and consumes a term opposite to the running total
+while possible. Addition is guarded at both signed endpoints. Once one
+sign is exhausted, the remaining sum is monotone: an overflow therefore
+means the actual final total cannot be represented. The reported difference
+also has an independent subtraction guard, avoiding negating the minimum
+signed integer. Source lineage is unaffected by the summation order.
+
+A missing ledger side has a null total and difference, not a fabricated
+zero. Equal group totals describe a balanced group, without establishing
+which rows correspond or whether payment occurred. No fuzzy cross-key
+allocation, cross-currency conversion, or data modification.

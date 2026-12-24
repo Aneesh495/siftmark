@@ -23,3 +23,14 @@ malformed or ragged CSV, noncanonical/overflowing money, unsupported JSON types
 and nonregular input files fail without an output report. The built-in
 Nushell interpreter is the runtime; Python only generates fixtures and checks
 the results.
+
+## Opt-in group settlement acceptance
+
+The independent Python arbitrary-precision oracle validates one-to-many,
+many-to-one and many-to-many groups, currency boundaries, missing versus
+zero totals, mismatches and full mapped source lineage. All distinct
+permutations of large cancelling signed terms must produce the same
+representable result. Unrepresentable totals and differences must reject the
+entire report. A large single group exercises 5,001 retained rows; the
+default comparison must still report ambiguous duplicates with the original
+shape. Inputs remain byte-identical.
