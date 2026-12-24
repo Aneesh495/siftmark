@@ -507,3 +507,31 @@ def "main batch-summary" [manifest: path, --verify-batch: path, --expected-sha25
     print $result.encoded
     if $result.denied { exit 3 }
 }
+
+# Select one exact job-qualified group after replaying all original evidence.
+# A missing group is explicit; a nonexistent job or invalid input is not.
+def "main batch-explain" [manifest: path, --verify-batch: path, --expected-sha256: string, --job-id: string, --id: string, --currency: string] {
+    let result = try {
+        if $job_id == null or ($job_id | str trim | is-empty) or $id == null or ($id | str trim | is-empty) or $currency == null or not ($currency =~ '^[A-Z]{3}$') {
+            error make {msg: "batch-explain requires job id, group id and uppercase currency"}
+        }
+        let sealed = (verified-batch $manifest $verify_batch $expected_sha256)
+        let jobs = ($sealed.jobs | where {|job| $job.id == $job_id})
+        if ($jobs | is-empty) { error make {msg: "unknown batch job identifier"} }
+        let job = $jobs.0
+        let rows = ($job.receipt.report | where {|row| $row.id == $id and $row.currency == $currency})
+        let found = not ($rows | is-empty)
+        let policy_passed = if ("policy" in ($job.receipt | columns)) { $job.receipt.policy.passed } else { null }
+        {encoded: ({format: "siftmark-batch-explanation-v1", batch_sha256: $sealed.batch_sha256,
+                    passed: $sealed.passed, denied_ids: $sealed.denied_ids,
+                    job_id: $job_id, job_receipt_sha256: $job.receipt.receipt_sha256,
+                    policy_passed: $policy_passed, id: $id, currency: $currency,
+                    found: $found, evidence: (if $found { $rows.0 } else { null })} | to json --raw),
+         denied: (not $sealed.passed)}
+    } catch {|error|
+        print --stderr ($error.rendered? | default $error.msg)
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}

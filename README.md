@@ -371,3 +371,12 @@ identifiers, amounts or mapped values. An empty batch gives explicit zero
 counts. No monetary totals or cross-currency netting are computed. A valid
 denial retains exit 3 and any replay failure exits 2 with no partial output.
 An independently obtained digest can be supplied with `--expected-sha256`.
+
+### Explain one exact batch group
+
+`bin/siftmark batch-explain manifest.json --verify-batch batch.json --job-id day-1 --id INV-01 --currency USD`
+replays the full batch, then exposes one literal job-qualified group and its
+complete original evidence. A missing group is explicit (`found: false`,
+`evidence: null`); an unknown job is an error. The batch and job receipt
+digests and policy verdicts accompany the result. Any batch-wide policy
+denial retains exit 3, even when inspecting an unrelated matched group.

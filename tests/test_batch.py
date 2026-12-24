@@ -231,3 +231,43 @@ class BatchTests(unittest.TestCase):
                          "--expected-sha256","0"*64)
         self.assertEqual(invalid.returncode,2,invalid.stderr)
         self.assertEqual(invalid.stdout.strip(),"")
+
+    def test_batch_explain_exact_job_group_and_denial(self):
+        self.plan([job("free","a.json","b.json"),
+                   job("review","a.json","c.json",policy="policy.json")])
+        batch=self.cli("batch",self.manifest)
+        self.assertEqual(batch.returncode,3,batch.stderr)
+        self.sealed.write_text(batch.stdout)
+        data=json.loads(batch.stdout)
+        for jid, status in (("free","matched"),("review","changed")):
+            with self.subTest(jid=jid):
+                out=self.cli("batch-explain",self.manifest,"--verify-batch",self.sealed,
+                    "--expected-sha256",data["batch_sha256"],"--job-id",jid,"--id","x","--currency","USD")
+                self.assertEqual(out.returncode,3,out.stderr)
+                record=json.loads(out.stdout)
+                self.assertEqual(record["job_id"],jid)
+                self.assertEqual(record["batch_sha256"],data["batch_sha256"])
+                self.assertEqual(record["job_receipt_sha256"],next(j["receipt"]["receipt_sha256"] for j in data["jobs"] if j["id"]==jid))
+                self.assertEqual(record["evidence"]["status"],status)
+                self.assertTrue(record["found"])
+        absent=self.cli("batch-explain",self.manifest,"--verify-batch",self.sealed,
+                        "--job-id","free","--id","not-here","--currency","USD")
+        self.assertEqual(absent.returncode,3,absent.stderr)
+        self.assertFalse(json.loads(absent.stdout)["found"])
+        self.assertIsNone(json.loads(absent.stdout)["evidence"])
+
+    def test_batch_explain_rejects_unknown_job_and_incomplete_replay(self):
+        self.plan([job("a","a.json","c.json")])
+        batch=self.cli("batch",self.manifest)
+        self.assertEqual(batch.returncode,0,batch.stderr)
+        self.sealed.write_text(batch.stdout)
+        for jid,key,currency in (("missing","x","USD"),("a"," ","USD"),("a","x","usd")):
+            result=self.cli("batch-explain",self.manifest,"--verify-batch",self.sealed,
+                        "--job-id",jid,"--id",key,"--currency",currency)
+            self.assertEqual(result.returncode,2,result.stderr)
+            self.assertEqual(result.stdout.strip(),"")
+        self.write("c.json",[row("x",31)])
+        result=self.cli("batch-explain",self.manifest,"--verify-batch",self.sealed,
+                         "--job-id","a","--id","x","--currency","USD")
+        self.assertEqual(result.returncode,2,result.stderr)
+        self.assertEqual(result.stdout.strip(),"")
