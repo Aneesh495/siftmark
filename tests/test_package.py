@@ -34,6 +34,7 @@ class PackageTests(unittest.TestCase):
                 names = tf.getnames()
                 self.assertEqual(names, sorted(names))
                 self.assertIn("siftmark/tests/native-summary.nu", names)
+                self.assertIn("siftmark/tests/native-ingest-policy.nu", names)
                 self.assertIn("siftmark/modules/summary.nu", names)
                 self.assertTrue(all(n.startswith("siftmark/") and "/.build/" not in n
                                     and "/.git/" not in n for n in names))
