@@ -21,3 +21,17 @@ jobs:
       - run: make demo > receipt.json && python -m json.tool receipt.json >/dev/null
 
       - run: make mapped-demo > mapped-receipt.json && python -m json.tool mapped-receipt.json >/dev/null
+
+      - name: Replay denied review policy without treating denial as malformed
+        run: |
+          status=0
+          .build/nu --no-config-file siftmark.nu fixtures/invoices.json fixtures/settlements.json \
+            --policy fixtures/policy-review.json --receipt > review.json || status=$?
+          test "$status" -eq 3
+          digest=$(python -c 'import json; r=json.load(open("review.json")); assert r["policy"]["passed"] is False; print(r["receipt_sha256"])')
+          status=0
+          .build/nu --no-config-file siftmark.nu fixtures/invoices.json fixtures/settlements.json \
+            --policy fixtures/policy-review.json --verify-receipt review.json \
+            --expected-sha256 "$digest" > replay.json || status=$?
+          test "$status" -eq 3
+          python -c 'import json; r=json.load(open("replay.json")); assert r["verified"] and r["policy_passed"] is False and r["group_count"] == 6'
