@@ -1,5 +1,5 @@
 use modules/core.nu reconcile
-use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped]
+use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped object-field-count]
 use modules/policy.nu [parse-policy evaluate-policy]
 
 const ROOT = path self .
@@ -278,6 +278,132 @@ def "main policy-diff" [left: path, right: path, --baseline-policy: path, --cand
                        baseline: {receipt_sha256: $a.receipt_sha256, decision: $a.policy},
                        candidate: {receipt_sha256: $b.receipt_sha256, decision: $b.policy}}
         {encoded: ($payload | to json --raw), denied: $after.denied}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}
+
+# The batch manifest is portable relative to its own directory. Expand
+# strictly (resolving links), then ensure the actual destination stays inside
+# that directory. Never interpret an identifier as a file or a glob.
+def batch-path [root: string, input: any, label: string, optional: bool = false]: nothing -> any {
+    if $optional and $input == null { return null }
+    if ($input | describe) != "string" {
+        error make {msg: $"($label) must be a relative path"}
+    }
+    if ($input | str trim | is-empty) or ($input =~ '^(?:/|~|[A-Za-z]:)') or (".." in ($input | path split)) {
+        error make {msg: $"($label) must remain inside the manifest directory"}
+    }
+    let full = ([$root $input] | path join | path expand --strict)
+    let relative = ($full | path relative-to $root)
+    if ($relative | is-empty) or ($relative =~ '^..(?:/|$)') {
+        error make {msg: $"($label) resolves outside the manifest directory"}
+    }
+    $full
+}
+
+def parse-batch [raw: string, root: string]: nothing -> list {
+    if ($raw | into binary | bytes length) > 1048576 {
+        error make {msg: "batch manifest exceeds byte budget"}
+    }
+    let value = ($raw | from json --strict)
+    if not (($value | describe) | str starts-with "record") or ($value | columns | sort) != [jobs version] {
+        error make {msg: "batch manifest has unexpected fields"}
+    }
+    if ($value.version | describe) != "int" or $value.version != 1 {
+        error make {msg: "unsupported batch manifest version"}
+    }
+    let records = $value.jobs
+    let kind = ($records | describe)
+    if not (($kind | str starts-with "list") or ($kind | str starts-with "table")) or ($records | length) > 64 {
+        error make {msg: "batch requires up to 64 ordered jobs"}
+    }
+    if (object-field-count $raw) != (2 + 6 * ($records | length)) {
+        error make {msg: "duplicate or nested batch field"}
+    }
+    let jobs = ($records | each {|job|
+        if not (($job | describe) | str starts-with "record") or ($job | columns | sort) != [grouped id left policy right schema] {
+            error make {msg: "batch job has unexpected fields"}
+        }
+        if ($job.id | describe) != "string" or ($job.id | str trim | is-empty) or ($job.id | str length) > 128 {
+            error make {msg: "batch job requires a bounded nonempty identifier"}
+        }
+        if ($job.grouped | describe) != "bool" { error make {msg: "batch grouped flag must be boolean"} }
+        {id: $job.id, grouped: $job.grouped,
+         left: (batch-path $root $job.left "left"), right: (batch-path $root $job.right "right"),
+         schema: (batch-path $root $job.schema "schema" true), policy: (batch-path $root $job.policy "policy" true)}
+    })
+    if ($jobs | get id | uniq | length) != ($jobs | length) {
+        error make {msg: "duplicate batch job identifier"}
+    }
+    $jobs
+}
+
+# A batch binds the raw manifest bytes plus every independently sealed job.
+# Policy denial is evidence, not malformed input. A malformed job suppresses
+# the whole response. Reused resolved source paths must agree across jobs.
+def batch-reconcile [manifest: path]: nothing -> record {
+    let location = ($manifest | path expand --strict)
+    let root = ($location | path dirname)
+    let manifest_raw = (raw-text $location "batch manifest")
+    let jobs = (parse-batch $manifest_raw $root)
+    let implementation = (fingerprints true)
+    mut results = []
+    mut observations = []
+    for job in $jobs {
+        let result = (reconcile-command $job.left $job.right $job.schema $job.grouped true null null $job.policy)
+        let sealed = ($result.encoded | from json --strict)
+        for side in [left right schema policy] {
+            let source = ($job | get $side)
+            if $source != null {
+                let identity = ($sealed.sources | get $side)
+                $observations = ($observations | append {path: $source, identity: $identity})
+            }
+        }
+        $results = ($results | append {id: $job.id, receipt: $sealed, denied: $result.denied})
+    }
+    if not ($observations | is-empty) {
+        for group in ($observations | group-by path --to-table) {
+            if ($group.items | get identity | uniq | length) != 1 {
+                error make {msg: "source changed between batch jobs"}
+            }
+        }
+    }
+    if (fingerprints true) != $implementation {
+        error make {msg: "implementation changed during batch"}
+    }
+    let denied = ($results | where denied == true | get id)
+    let payload = {format: "siftmark-batch-v1", manifest: (source-identity $manifest_raw),
+                   implementation: $implementation, passed: ($denied | is-empty),
+                   denied_ids: $denied, jobs: ($results | reject denied)}
+    $payload | insert batch_sha256 ($payload | to json --raw | hash sha256)
+}
+
+def "main batch" [manifest: path, --verify-batch: path, --expected-sha256: string] {
+    let result = try {
+        if $expected_sha256 != null and ($verify_batch == null or not ($expected_sha256 =~ '^[0-9a-f]{64}$')) {
+            error make {msg: "expected-sha256 requires verify-batch and a lowercase SHA-256"}
+        }
+        let sealed = (batch-reconcile $manifest)
+        let encoded = ($sealed | to json --raw)
+        let denied = not $sealed.passed
+        if $verify_batch != null {
+            let supplied = (raw-text $verify_batch "batch receipt")
+            if $expected_sha256 != null and $expected_sha256 != $sealed.batch_sha256 {
+                error make {msg: "batch receipt differs from independently supplied digest"}
+            }
+            if $supplied != $encoded and $supplied != ($encoded + "\n") {
+                error make {msg: "batch receipt differs from exact native replay"}
+            }
+            {encoded: ({verified: true, batch_sha256: $sealed.batch_sha256,
+                        job_count: ($sealed.jobs | length), passed: $sealed.passed,
+                        denied_ids: $sealed.denied_ids} | to json --raw), denied: $denied}
+        } else {
+            {encoded: $encoded, denied: $denied}
+        }
     } catch {|error|
         print --stderr $error.msg
         exit 2

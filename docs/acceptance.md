@@ -92,3 +92,9 @@ same-evidence policy sensitivity. Native tests cover empty sources, grouped
 duplicates, exact identifier/currency separation, malformed sources,
 arbitrary schema-aware reports, changed or tampered receipts, policy denial,
 and signed-integer bounds. A successful audit never authorizes a payment.
+
+Ordered batch acceptance compares each mixed strict/grouped/mapped/policy job
+against an independently invoked native receipt. Tests reject duplicate
+jobs/fields, invalid flags, symlinks escaping the manifest directory, tampered
+sources and raw manifest drift. Empty batches are explicitly valid; a malformed
+job suppresses every partial result.

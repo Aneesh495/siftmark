@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "jobs": [
+    {"id":"daily-strict","left":"invoices.json","right":"settlements.json","schema":null,"grouped":false,"policy":null},
+    {"id":"split-grouped","left":"split-invoices.json","right":"split-settlements.json","schema":null,"grouped":true,"policy":null},
+    {"id":"mapped","left":"mapped-invoices.csv","right":"mapped-settlements.json","schema":"mapped-schema.json","grouped":false,"policy":null}
+  ]
+}

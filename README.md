@@ -310,3 +310,31 @@ and labels the transition as newly-allowed, newly-denied, still-allowed or
 still-denied. Exit 3 reflects the **candidate** denial, not the baseline;
 exit 2 means invalid evidence or configuration. The command does not change
 either policy or approve payments.
+
+### Reconcile a portfolio of ledger pairs as one batch
+
+Create a manifest relative to the files it describes:
+
+```json
+{"version":1,"jobs":[
+  {"id":"day-1","left":"invoices.json","right":"settlements.json",
+   "schema":null,"grouped":false,"policy":null},
+  {"id":"day-2","left":"day2/invoices.json","right":"day2/settlements.json",
+   "schema":null,"grouped":true,"policy":"review-policy.json"}
+]}
+```
+
+Run `bin/siftmark batch manifest.json > batch.json`. Every job yields the
+same complete native receipt as an independent reconciliation, ordered exactly
+as declared. The manifest itself and all evaluator bytes are bound to the
+batch digest. Reused resolved source paths must retain the same captured
+identity across jobs. This is not a transactional filesystem snapshot:
+individual inputs are captured separately, and any observed drift rejects
+the complete result. Paths must remain under the manifest directory after
+resolution; duplicate identifiers and manifests over 64 jobs are rejected.
+A malformed job aborts without emitting any partial output, while all policy
+denials are included in a complete valid batch (exit 3).
+Run `bin/siftmark batch manifest.json --verify-batch batch.json` to validate
+an exact native replay and optionally bind the independently obtained
+`--expected-sha256`. Existing single-pair commands remain unchanged; a batch
+digest is evidence of exact replay, not a signature or payment approval.

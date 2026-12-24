@@ -85,6 +85,19 @@ class PackageTests(unittest.TestCase):
             comparison = json.loads(compare.stdout)
             self.assertEqual(comparison["transition"], "still-denied")
             self.assertEqual(comparison["baseline"], comparison["candidate"])
+            batch_manifest = installed / "fixtures/batch.json"
+            batch = self.run_cli(link, root, "batch", batch_manifest)
+            self.assertEqual(batch.returncode, 0, batch.stderr)
+            batch_data = json.loads(batch.stdout)
+            self.assertEqual([x["id"] for x in batch_data["jobs"]],
+                             ["daily-strict", "split-grouped", "mapped"])
+            batch_receipt = root / "batch.json"
+            batch_receipt.write_text(batch.stdout)
+            batch_replay = self.run_cli(link, root, "batch", batch_manifest,
+                                        "--verify-batch", batch_receipt,
+                                        "--expected-sha256", batch_data["batch_sha256"])
+            self.assertEqual(batch_replay.returncode, 0, batch_replay.stderr)
+            self.assertTrue(json.loads(batch_replay.stdout)["verified"])
             denial = self.run_cli(link, root, a, b, "--policy", fixtures / "policy-review.json", "--receipt")
             self.assertEqual(denial.returncode, 3, denial.stderr)
             self.assertFalse(json.loads(denial.stdout)["policy"]["passed"])
