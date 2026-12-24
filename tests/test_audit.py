@@ -120,3 +120,50 @@ class AuditTests(unittest.TestCase):
         bad=self.cli(*args,"--expected-sha256","0"*64)
         self.assertEqual(bad.returncode,2,bad.stderr)
         self.assertEqual(bad.stdout.strip(),"")
+
+    def test_review_queue_pagination_and_filters(self):
+        self.sources([row("a",2),row("b",3),row("b",1),row("f",0,"EUR"),row("matched",2)],
+                     [row("a",4),row("b",4),row("only",2),row("matched",2)])
+        for flags in [(),("--grouped",)]:
+            sealed=self.cli(None,*flags,"--receipt")
+            self.assertEqual(sealed.returncode,0,sealed.stderr)
+            receipt=self.root/"queue.json"; receipt.write_text(sealed.stdout)
+            payload=json.loads(sealed.stdout)
+            order={s:i for i,s in enumerate(["ambiguous","group-mismatch","changed","left-only","right-only"])}
+            want=sorted([g for g in payload["report"] if g["status"] in order],
+                        key=lambda g:(order[g["status"]],g["id"],g["currency"]))
+            for filt, subset in [((),want),(("--currency","EUR"),[g for g in want if g["currency"]=="EUR"]),
+                                (("--status","changed"),[g for g in want if g["status"]=="changed"])]:
+                offset=0; collected=[]
+                while True:
+                    r=self.cli("review",*flags,*filt,"--verify-receipt",receipt,"--limit","1","--offset",offset)
+                    self.assertEqual(r.returncode,0,r.stderr)
+                    output=json.loads(r.stdout)
+                    self.assertEqual(output["format"],"siftmark-review-v1")
+                    self.assertEqual(output["receipt_sha256"],payload["receipt_sha256"])
+                    self.assertEqual(output["total"],len(subset))
+                    self.assertEqual(output["offset"],offset)
+                    collected.extend(output["entries"])
+                    if output["next_offset"] is None: break
+                    self.assertGreater(output["next_offset"],offset)
+                    offset=output["next_offset"]
+                self.assertEqual(collected,subset)
+            for extra in [("--limit","0"),("--offset","-1"),("--status","matched"),("--currency","usd"),("--offset","9223372036854775807")]:
+                bad=self.cli("review",*flags,"--verify-receipt",receipt,*extra)
+                self.assertEqual(bad.returncode,2,bad.stderr)
+                self.assertEqual(bad.stdout.strip(),"")
+
+    def test_review_empty_and_snapshot_drift(self):
+        self.sources([],[])
+        sealed=self.cli(None,"--receipt")
+        self.assertEqual(sealed.returncode,0,sealed.stderr)
+        receipt=self.root/"empty-receipt.json"; receipt.write_text(sealed.stdout)
+        args=("review","--verify-receipt",receipt)
+        result=self.cli(*args)
+        self.assertEqual(result.returncode,0,result.stderr)
+        data=json.loads(result.stdout)
+        self.assertEqual((data["total"],data["entries"],data["next_offset"]),(0,[],None))
+        self.sources([row("new",0)],[])
+        drift=self.cli(*args)
+        self.assertEqual(drift.returncode,2,drift.stderr)
+        self.assertEqual(drift.stdout.strip(),"")

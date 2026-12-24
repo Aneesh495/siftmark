@@ -288,3 +288,14 @@ flags as needed and optionally `--expected-sha256`. Missing evidence is reported
 with `found: false` and `evidence: null`; a present zero amount is still evidence.
 An invalid or tampered receipt produces no output. A valid denied policy still
 returns the selected evidence with exit 3.
+
+### Review unresolved groups in stable pages
+
+`bin/siftmark review invoices.json settlements.json --verify-receipt receipt.json --limit 20`
+selects only exceptions from the complete verified reconciliation. The fixed
+review order is ambiguous, group-mismatch, changed, left-only, right-only,
+then identifier and currency. Optional `--currency` and `--status` narrow the
+queue; pass the returned `next_offset` as `--offset` until it is null. All
+pages require the same original receipt and source bytes. This is a review
+ordering, not a cross-currency risk calculation. A policy denial returns
+exit 3 with usable evidence; invalid input aborts without output.

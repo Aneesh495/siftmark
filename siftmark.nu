@@ -214,3 +214,39 @@ def "main explain" [left: path, right: path, --verify-receipt: path, --id: strin
     print $result.encoded
     if $result.denied { exit 3 }
 }
+
+# Review pagination is receipt-bound: changing the inputs cannot silently
+# move entries across pages. Severity ordering is explicit, not inferred
+# from magnitude or currency; only unresolved exceptions appear.
+def "main review" [left: path, right: path, --verify-receipt: path, --schema: path, --grouped, --policy: path, --expected-sha256: string, --currency: string, --status: string, --offset: int = 0, --limit: int = 100] {
+    let exceptions = [ambiguous group-mismatch changed left-only right-only]
+    let result = try {
+        if $verify_receipt == null or $offset < 0 or $limit < 1 or $limit > 1000 {
+            error make {msg: "review requires receipt, nonnegative offset, limit 1..1000"}
+        }
+        if $currency != null and not ($currency =~ '^[A-Z]{3}$') {
+            error make {msg: "invalid review currency"}
+        }
+        if $status != null and not ($status in $exceptions) {
+            error make {msg: "review status must be an exception"}
+        }
+        let verified = (reconcile-command $left $right $schema $grouped false $verify_receipt $expected_sha256 $policy)
+        let matches = ($verified.sealed.report | where {|row|
+            (($row.status in $exceptions) and ($currency == null or $row.currency == $currency)
+            and ($status == null or $row.status == $status))
+        })
+        let sorted = ($exceptions | each {|kind| $matches | where {|x| $x.status == $kind} | sort-by id currency} | flatten)
+        let total = ($sorted | length)
+        if $offset > $total { error make {msg: "review offset exceeds matching group count"} }
+        let entries = ($sorted | skip $offset | first $limit)
+        let next = $offset + ($entries | length)
+        {encoded: ({format: "siftmark-review-v1", receipt_sha256: $verified.sealed.receipt_sha256,
+                    total: $total, offset: $offset, next_offset: (if $next < $total { $next } else { null }),
+                    entries: $entries} | to json --raw), denied: $verified.denied}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}
