@@ -173,3 +173,61 @@ class BatchTests(unittest.TestCase):
         data=json.loads(review.stdout)
         self.assertEqual(data["total"],0);self.assertEqual(data["entries"],[])
         self.assertIsNone(data["next_offset"])
+
+    def test_two_character_nested_directory_is_valid(self):
+        # Two-character names are ordinary subdirectories, not a parent escape.
+        directory=self.dir/"ab"
+        directory.mkdir()
+        (directory/"left.json").write_text(json.dumps([row("x",10)]))
+        self.plan([job("nested","ab/left.json","b.json")])
+        result=self.cli("batch",self.manifest)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout)["jobs"][0]["receipt"]["report"][0]["status"],"matched")
+
+    def test_batch_summary_counts_job_qualified_groups_without_row_contents(self):
+        self.write("a.json",[row("private-key",10),row("dup",1),row("dup",2)])
+        self.write("b.json",[row("private-key",10)])
+        self.write("c.json",[row("private-key",20)])
+        self.plan([job("matched","a.json","b.json"),job("denied","a.json","c.json",policy="policy.json")])
+        sealed=self.cli("batch",self.manifest)
+        self.assertEqual(sealed.returncode,3,sealed.stderr)
+        self.sealed.write_text(sealed.stdout)
+        batch=json.loads(sealed.stdout)
+        result=self.cli("batch-summary",self.manifest,"--verify-batch",self.sealed,
+                        "--expected-sha256",batch["batch_sha256"])
+        self.assertEqual(result.returncode,3,result.stderr)
+        summary=json.loads(result.stdout)
+        self.assertEqual(summary["batch_sha256"],batch["batch_sha256"])
+        self.assertEqual(summary["job_count"],2)
+        self.assertEqual(summary["group_count"],4) # same exact keys in different jobs stay separate
+        self.assertEqual(summary["source_rows"],{"left":6,"right":2})
+        self.assertEqual(summary["status_counts"]["ambiguous"],2)
+        self.assertEqual(summary["status_counts"]["matched"],1)
+        self.assertEqual(summary["status_counts"]["changed"],1)
+        self.assertEqual(summary["denied_ids"],["denied"])
+        self.assertEqual([j["policy_passed"] for j in summary["jobs"]],[None,False])
+        self.assertEqual([j["group_count"] for j in summary["jobs"]],[2,2])
+        self.assertNotIn("private-key",result.stdout)
+        self.assertNotIn("amount_minor",result.stdout)
+        self.write("c.json",[row("private-key",21)])
+        invalid=self.cli("batch-summary",self.manifest,"--verify-batch",self.sealed)
+        self.assertEqual(invalid.returncode,2,invalid.stderr)
+        self.assertEqual(invalid.stdout.strip(),"")
+
+    def test_batch_summary_empty_counts_and_independent_digest(self):
+        self.plan([])
+        sealed=self.cli("batch",self.manifest)
+        self.assertEqual(sealed.returncode,0,sealed.stderr)
+        self.sealed.write_text(sealed.stdout)
+        result=self.cli("batch-summary",self.manifest,"--verify-batch",self.sealed)
+        self.assertEqual(result.returncode,0,result.stderr)
+        summary=json.loads(result.stdout)
+        self.assertEqual(summary["jobs"],[])
+        self.assertEqual(summary["group_count"],0)
+        self.assertEqual(summary["source_rows"],{"left":0,"right":0})
+        self.assertTrue(all(v==0 for v in summary["status_counts"].values()))
+        self.assertTrue(summary["passed"])
+        invalid=self.cli("batch-summary",self.manifest,"--verify-batch",self.sealed,
+                         "--expected-sha256","0"*64)
+        self.assertEqual(invalid.returncode,2,invalid.stderr)
+        self.assertEqual(invalid.stdout.strip(),"")

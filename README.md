@@ -359,3 +359,15 @@ same original manifest, receipt and optional `--expected-sha256` for all pages.
 Invalid evidence suppresses all output; any denied job leaves the result at
 exit 3 even if a filter excludes it. It is not a monetary aggregate or payment
 approval.
+
+### Summarize a verified batch without row contents
+
+`bin/siftmark batch-summary manifest.json --verify-batch batch.json` replays
+the exact batch and produces ordered job counts and aggregate status/source-row
+counts. The aggregate counts job-qualified groups; the same identifier and
+currency in two jobs are two distinct groups. Each job exposes its receipt
+digest and policy verdict (null if no policy was supplied), not original row
+identifiers, amounts or mapped values. An empty batch gives explicit zero
+counts. No monetary totals or cross-currency netting are computed. A valid
+denial retains exit 3 and any replay failure exits 2 with no partial output.
+An independently obtained digest can be supplied with `--expected-sha256`.
