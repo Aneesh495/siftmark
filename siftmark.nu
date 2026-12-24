@@ -441,29 +441,32 @@ def "main batch-review" [manifest: path, --verify-batch: path, --expected-sha256
         if $job_id != null and not ($job_id in ($sealed.jobs | get id)) {
             error make {msg: "unknown batch job identifier"}
         }
-        let tagged = ($sealed.jobs | enumerate | each {|job|
-            if $job_id != null and $job.item.id != $job_id { [] } else {
-                $job.item.receipt.report | where {|row|
-                    ($row.status in $exceptions) and ($currency == null or $row.currency == $currency)
-                    and ($status == null or $row.status == $status)
-                } | each {|row|
-                    {job_index: $job.index, job_id: $job.item.id, receipt_sha256: $job.item.receipt.receipt_sha256,
-                     policy_passed: ($job.item.receipt.policy?.passed?), status: $row.status,
-                     id: $row.id, currency: $row.currency, evidence: $row}
-                }
+        mut sorted = []
+        for kind in $exceptions {
+            if $status != null and $status != $kind { continue }
+            for job in $sealed.jobs {
+                if $job_id != null and $job.id != $job_id { continue }
+                let policy_passed = if ("policy" in ($job.receipt | columns)) { $job.receipt.policy.passed } else { null }
+                let rows = ($job.receipt.report | where {|row|
+                    $row.status == $kind and ($currency == null or $row.currency == $currency)
+                } | sort-by id currency)
+                let entries = ($rows | each {|row|
+                    {job_id: $job.id, receipt_sha256: $job.receipt.receipt_sha256,
+                     policy_passed: $policy_passed, evidence: $row}
+                })
+                $sorted = ($sorted | append $entries)
             }
-        } | flatten)
-        let sorted = ($exceptions | each {|kind| $tagged | where {|entry| $entry.status == $kind} | sort-by job_index id currency} | flatten)
+        }
         let total = ($sorted | length)
         if $offset > $total { error make {msg: "batch review offset exceeds matching group count"} }
-        let entries = ($sorted | skip $offset | first $limit | each {|entry| $entry | select job_id receipt_sha256 policy_passed evidence})
+        let entries = ($sorted | skip $offset | first $limit)
         let next = $offset + ($entries | length)
         {encoded: ({format: "siftmark-batch-review-v1", batch_sha256: $sealed.batch_sha256,
                     passed: $sealed.passed, denied_ids: $sealed.denied_ids, total: $total,
                     offset: $offset, next_offset: (if $next < $total { $next } else { null }), entries: $entries} | to json --raw),
          denied: (not $sealed.passed)}
     } catch {|error|
-        print --stderr $error.msg
+        print --stderr ($error.rendered? | default $error.msg)
         exit 2
     }
     print $result.encoded
