@@ -250,3 +250,38 @@ def "main review" [left: path, right: path, --verify-receipt: path, --schema: pa
     print $result.encoded
     if $result.denied { exit 3 }
 }
+
+# Compare two policy decisions only if their complete source identities,
+# implementation and actual report agree. Each policy receives an
+# independently reproducible receipt digest; this is not policy approval.
+def "main policy-diff" [left: path, right: path, --baseline-policy: path, --candidate-policy: path, --schema: path, --grouped] {
+    let result = try {
+        if $baseline_policy == null or $candidate_policy == null {
+            error make {msg: "policy-diff requires baseline and candidate policies"}
+        }
+        let before = (reconcile-command $left $right $schema $grouped true null null $baseline_policy)
+        let after = (reconcile-command $left $right $schema $grouped true null null $candidate_policy)
+        let a = ($before.encoded | from json --strict)
+        let b = ($after.encoded | from json --strict)
+        let sources_a = ($a.sources | reject policy)
+        let sources_b = ($b.sources | reject policy)
+        if $sources_a != $sources_b or $a.report != $b.report or $a.implementation != $b.implementation or $a.runtime != $b.runtime or $a.mode != $b.mode {
+            error make {msg: "policy comparison sources or evaluator changed between replays"}
+        }
+        let transition = if $a.policy.passed {
+            if $b.policy.passed { "still-allowed" } else { "newly-denied" }
+        } else {
+            if $b.policy.passed { "newly-allowed" } else { "still-denied" }
+        }
+        let payload = {format: "siftmark-policy-diff-v1", transition: $transition, sources: $sources_a,
+                       group_count: ($a.report | length),
+                       baseline: {receipt_sha256: $a.receipt_sha256, decision: $a.policy},
+                       candidate: {receipt_sha256: $b.receipt_sha256, decision: $b.policy}}
+        {encoded: ($payload | to json --raw), denied: $after.denied}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    print $result.encoded
+    if $result.denied { exit 3 }
+}

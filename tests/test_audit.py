@@ -167,3 +167,50 @@ class AuditTests(unittest.TestCase):
         drift=self.cli(*args)
         self.assertEqual(drift.returncode,2,drift.stderr)
         self.assertEqual(drift.stdout.strip(),"")
+
+    def test_policy_diff_same_evidence_and_candidate_exit(self):
+        self.sources([row("a",100),row("b",100),row("c",5,"EUR")],
+                     [row("a",40),row("b",160),row("c",5,"EUR")])
+        before,after=self.root/"before-policy.json",self.root/"after-policy.json"
+        def rule(limit):
+            return {"version":1,"status_budgets":{
+                s:(2 if s=="changed" else 0) for s in ["ambiguous","changed","group-mismatch","left-only","right-only"]},
+                "currency_budgets_minor":{"USD":limit,"EUR":0}}
+        for x,y,code,label in [(100,120,0,"newly-allowed"),(120,100,3,"newly-denied"),
+                               (100,100,3,"still-denied"),(120,120,0,"still-allowed")]:
+            before.write_text(json.dumps(rule(x))); after.write_text(json.dumps(rule(y)))
+            prior=self.cli(None,"--policy",before,"--receipt")
+            candidate=self.cli(None,"--policy",after,"--receipt")
+            a,b=json.loads(prior.stdout),json.loads(candidate.stdout)
+            result=self.cli("policy-diff","--baseline-policy",before,"--candidate-policy",after)
+            self.assertEqual(result.returncode,code,result.stderr)
+            comparison=json.loads(result.stdout)
+            self.assertEqual(comparison["format"],"siftmark-policy-diff-v1")
+            self.assertEqual(comparison["transition"],label)
+            self.assertEqual(comparison["group_count"],3)
+            self.assertEqual(comparison["baseline"],{"receipt_sha256":a["receipt_sha256"],"decision":a["policy"]})
+            self.assertEqual(comparison["candidate"],{"receipt_sha256":b["receipt_sha256"],"decision":b["policy"]})
+            self.assertEqual(comparison["sources"],{k:a["sources"][k] for k in ("left","right","schema")})
+        after.write_text('{"bad":true}')
+        rejected=self.cli("policy-diff","--baseline-policy",before,"--candidate-policy",after)
+        self.assertEqual(rejected.returncode,2,rejected.stderr)
+        self.assertEqual(rejected.stdout.strip(),"")
+
+    def test_policy_diff_grouped_and_unconfigured_currency(self):
+        from test_policy import expected_decision
+        self.sources([row("split",2),row("split",3),row("missing",1,"JPY")],
+                     [row("split",4)])
+        before,after=self.root/"before.json",self.root/"after.json"
+        states=["ambiguous","changed","group-mismatch","left-only","right-only"]
+        rules=[{"version":1,"status_budgets":dict.fromkeys(states,1),
+                "currency_budgets_minor":{"USD":0}},
+               {"version":1,"status_budgets":dict.fromkeys(states,1),
+                "currency_budgets_minor":{"USD":1,"JPY":0}}]
+        before.write_text(json.dumps(rules[0])); after.write_text(json.dumps(rules[1]))
+        r=self.cli("policy-diff","--grouped","--baseline-policy",before,"--candidate-policy",after)
+        self.assertEqual(r.returncode,0,r.stderr)
+        report=json.loads(self.cli(None,"--grouped").stdout)
+        data=json.loads(r.stdout)
+        for key,rule in zip(["baseline","candidate"],rules):
+            self.assertEqual(data[key]["decision"]["passed"],expected_decision(report,rule))
+        self.assertEqual(data["transition"],"newly-allowed")

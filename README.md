@@ -299,3 +299,14 @@ queue; pass the returned `next_offset` as `--offset` until it is null. All
 pages require the same original receipt and source bytes. This is a review
 ordering, not a cross-currency risk calculation. A policy denial returns
 exit 3 with usable evidence; invalid input aborts without output.
+
+### Evaluate policy changes against identical evidence
+
+`bin/siftmark policy-diff invoices.json settlements.json --baseline-policy old.json --candidate-policy new.json`
+evaluates the two explicit policies independently and refuses comparison if the
+source identities, evaluator or full report differ between the replays. It
+returns both decisions and their independently reproducible receipt digests,
+and labels the transition as newly-allowed, newly-denied, still-allowed or
+still-denied. Exit 3 reflects the **candidate** denial, not the baseline;
+exit 2 means invalid evidence or configuration. The command does not change
+either policy or approve payments.
