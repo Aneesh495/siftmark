@@ -237,3 +237,9 @@ consume already reconciled records. The module is included in implementation
 fingerprints. `make native-test` runs direct Nushell controls for empty,
 currency-separated, ambiguous, grouped, large cancellation and batch
 cases; `make test` adds the independent Python entrypoint oracle suite.
+
+Direct native ingest/policy controls also exercise the module boundary without
+CLI serialization: literal identifiers, exact signed integer limits, source
+lineage, duplicate fields, cumulative policy-budget exhaustion, ambiguity and
+group cancellation. Python's independent arbitrary-precision oracle remains
+part of the full test suite. Both native fixtures travel in the source archive.

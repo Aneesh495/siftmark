@@ -9,6 +9,7 @@ bootstrap:
 native-test:
 	@test "$$($(NU) --version)" = "0.118.0"
 	@$(NU) --no-config-file tests/native-summary.nu
+	@$(NU) --no-config-file tests/native-ingest-policy.nu
 
 test: native-test
 	NU="$(NU)" $(PYTHON) -m unittest discover -s tests -v
