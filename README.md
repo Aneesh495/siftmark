@@ -269,3 +269,12 @@ runtime is downloaded or supplied separately, checked against the pinned public
 release SHA-256 and version, and installed beneath the extracted directory.
 It is not placed on PATH globally. Policy denial (3) and malformed evidence (2)
 retain their original exit codes, including through the launcher.
+
+### Audit a reconciliation at a glance
+
+`bin/siftmark summary invoices.json settlements.json` returns exact group and
+source-row counts by currency and reconciliation status. Add `--schema` or
+`--grouped` as with the original command. Counts include duplicate members and
+zero-amount entries; they are not monetary totals and never net currencies.
+Empty ledgers produce zero counts and an empty currency list. Use the full
+report for per-group evidence.

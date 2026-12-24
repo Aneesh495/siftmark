@@ -159,3 +159,36 @@ def "main compare" [previous_left: path, previous_right: path, previous_receipt:
     }
     $result.encoded
 }
+
+# Counts are dimensional (rows versus currency-qualified groups), not monetary
+# aggregates. A duplicate never disappears and currencies are never netted.
+def status-counts [rows: list]: nothing -> record {
+    [ambiguous changed group-balanced group-mismatch left-only matched right-only] | reduce -f {} {|status, acc|
+        $acc | insert $status ($rows | where {|r| $r.status == $status} | length)
+    }
+}
+
+def row-count [rows: list, side: string]: nothing -> int {
+    $rows | reduce -f 0 {|row, total| $total + ($row | get $side | length)}
+}
+
+def "main summary" [left: path, right: path, --schema: path, --grouped] {
+    let result = try {
+        let reconciled = (reconcile-command $left $right $schema $grouped false null null null)
+        let rows = ($reconciled.encoded | from json --strict)
+        let currencies = if ($rows | is-empty) { [] } else {
+            $rows | group-by currency --to-table | sort-by currency | each {|g|
+                {currency: $g.currency, groups: ($g.items | length),
+                 left_rows: (row-count $g.items "left"), right_rows: (row-count $g.items "right"),
+                 status_counts: (status-counts $g.items)}
+            }
+        }
+        {format: "siftmark-summary-v1", mode: (if $grouped { "grouped" } else { "strict" }),
+         source_rows: {left: (row-count $rows "left"), right: (row-count $rows "right")},
+         group_count: ($rows | length), status_counts: (status-counts $rows), currencies: $currencies}
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    $result | to json --raw
+}
