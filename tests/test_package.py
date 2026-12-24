@@ -98,6 +98,14 @@ class PackageTests(unittest.TestCase):
                                         "--expected-sha256", batch_data["batch_sha256"])
             self.assertEqual(batch_replay.returncode, 0, batch_replay.stderr)
             self.assertTrue(json.loads(batch_replay.stdout)["verified"])
+            portfolio = self.run_cli(link, root, "batch-review", batch_manifest,
+                                     "--verify-batch", batch_receipt,
+                                     "--expected-sha256", batch_data["batch_sha256"], "--limit", 2)
+            self.assertEqual(portfolio.returncode, 0, portfolio.stderr)
+            page = json.loads(portfolio.stdout)
+            self.assertEqual(page["batch_sha256"], batch_data["batch_sha256"])
+            self.assertTrue(page["entries"])
+            self.assertTrue(all(x["job_id"] in {j["id"] for j in batch_data["jobs"]} for x in page["entries"]))
             denial = self.run_cli(link, root, a, b, "--policy", fixtures / "policy-review.json", "--receipt")
             self.assertEqual(denial.returncode, 3, denial.stderr)
             self.assertFalse(json.loads(denial.stdout)["policy"]["passed"])

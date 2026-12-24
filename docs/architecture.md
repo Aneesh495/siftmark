@@ -218,3 +218,13 @@ bounded manifest -> validate all names and paths
        -> compare reused source identities and evaluator
        -> batch digest + complete result or no output
 ```
+
+
+### Batch review view
+
+The portfolio queue is downstream of `verified-batch`, shared by batch
+verification and batch review. The full ordered receipt is replayed, including
+all policies and raw source identities, before narrowing the result. Within
+a page, each entry preserves job ID and per-job receipt digest. Exception
+priority, manifest order and literal currency-qualified IDs determine stable
+pages, independently of amounts. A filter never changes full-batch denial.

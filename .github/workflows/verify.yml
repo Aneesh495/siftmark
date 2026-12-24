@@ -49,6 +49,8 @@ jobs:
           digest=$(python -c 'import json; r=json.load(open("batch.json")); assert r["passed"] and len(r["jobs"]) == 3; print(r["batch_sha256"])')
           .build/nu --no-config-file siftmark.nu batch fixtures/batch.json --verify-batch batch.json --expected-sha256 "$digest" > batch-replay.json
           python -c 'import json; r=json.load(open("batch-replay.json")); assert r["verified"] and r["job_count"] == 3'
+          .build/nu --no-config-file siftmark.nu batch-review fixtures/batch.json --verify-batch batch.json --expected-sha256 "$digest" --limit 2 > batch-review.json
+          python -c 'import json; r=json.load(open("batch-review.json")); assert r["batch_sha256"] == json.load(open("batch.json"))["batch_sha256"] and 0 < len(r["entries"]) <= 2'
 
       - name: Verify relocatable source release and offline native bootstrap
         run: |
