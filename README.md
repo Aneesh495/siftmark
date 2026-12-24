@@ -82,9 +82,9 @@ lineage row. CSV amounts therefore remain their original strings in this
 record, alongside the typed `amount_minor` used for comparison. Input
 positions count data records (not physical CSV lines); every row is retained
 exactly once, including duplicates and quoted multiline records. This preserves
-decoded field values, not exact serialized bytes. A later receipt binds the
-raw source bytes, mapping and result; this command never writes or modifies
-the inputs. The original two-JSON-file command and output remain unchanged.
+decoded field values, not exact serialized bytes. The optional receipt
+below binds the exact raw source bytes, mapping and result. The command
+never writes or modifies the inputs. The original two-JSON-file command and output remain unchanged.
 
 
 ### Explicit grouped settlement evidence
@@ -114,3 +114,39 @@ so a representable total is not rejected simply because a different
 source order would overflow an intermediate sum. Unrepresentable results
 fail the comparison without a partial report. No floating-point arithmetic,
 cross-currency netting, payment instructions, or automatic write-back.
+
+
+### Source-bound reconciliation receipts
+
+```sh
+.build/nu --no-config-file siftmark.nu fixtures/split-invoices.json \
+  fixtures/split-settlements.json --grouped --receipt > evidence.json
+
+.build/nu --no-config-file siftmark.nu fixtures/split-invoices.json \
+  fixtures/split-settlements.json --grouped --verify-receipt evidence.json
+```
+
+The receipt encloses the same comparison result, plus its explicit mode,
+Nushell version, byte lengths and SHA-256 digests of both source exports and
+the optional schema, and exact fingerprints of the three evaluator files.
+It includes a `receipt_sha256` covering the native compact JSON payload
+before that digest is attached. No original file paths are recorded.
+Repeated comparison of identical bytes using the same evaluator and runtime
+creates byte-identical output, independently of working directory.
+
+Verification requires the same original source bytes, schema (if supplied),
+and reconciliation mode. It reads the original sources into immutable text
+snapshots, recomputes the native report and receipt, checks optional
+`--expected-sha256 HEX` against an independently acquired digest, and compares
+the supplied receipt to the exact expected serialization (with or without
+one trailing LF). Reformatting a receipt, changing even whitespace in an input
+or schema, using a different evaluator, or rehashing a false report fails
+verification. The verifier returns a concise verified digest and group
+count on success, and an error without a report otherwise.
+
+This is reproducible local evidence, not a signature, identity proof, approval
+to move money, or a guarantee that the source records themselves are true.
+Receipts can contain original operational records; keep them private unless
+the data is explicitly suitable for sharing. Hashes bind the captured input
+snapshots; the evaluator fingerprints are checked before and after execution,
+not a remote attestation or protection from an adversarial local process.

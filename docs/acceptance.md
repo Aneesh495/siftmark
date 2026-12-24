@@ -34,3 +34,14 @@ representable result. Unrepresentable totals and differences must reject the
 entire report. A large single group exercises 5,001 retained rows; the
 default comparison must still report ambiguous duplicates with the original
 shape. Inputs remain byte-identical.
+
+## Native receipt replay acceptance
+
+Compare native compact JSON SHA-256 against an independent Python encoder,
+including Unicode IDs, CRLF source bytes, no final newline, strict/grouped
+mode and explicit mapped schema. Verify from an unrelated directory and exact
+source copy; reject altered source bytes, schema encoding, mode, evaluator,
+malformed/nonregular receipts, a wrong independent digest, and a forged
+report with a freshly computed checksum. Verify zero-group receipts without
+inventing data. The original comparison output must be byte-compatible and
+all source files remain untouched.

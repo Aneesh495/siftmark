@@ -44,8 +44,8 @@ flowchart LR
   D --> V[Policy and offline replay]
 ```
 
-Progress: native typed ingestion and explicit grouped settlement implemented;
-source-bound receipts, policy and installation are still pending. Not a published release.
+Progress: native typed ingestion, explicit grouped settlement and exact receipt replay implemented;
+Policy and installation are still pending. Not a published release.
 
 ### One indexed pass
 
@@ -79,8 +79,8 @@ native integer values. Extras are explicitly declared and carried intact, not
 silently ignored. This version accepts only flat scalar JSON extras in a
 lossless supported subset. A malformed file, mapping, header, or row returns
 an error before any report. The original decoded source is preserved per
-lineage item; exact byte identity and mapping provenance will be bound to a
-receipt in a later iteration.
+lineage item; optional receipts bind exact source byte identity and mapping
+provenance.
 
 
 ## Group totals with exact signed arithmetic
@@ -98,3 +98,29 @@ A missing ledger side has a null total and difference, not a fabricated
 zero. Equal group totals describe a balanced group, without establishing
 which rows correspond or whether payment occurred. No fuzzy cross-key
 allocation, cross-currency conversion, or data modification.
+
+
+## Source-bound native receipt
+
+```
+exact source snapshots + mode + schema + evaluator fingerprints
+                     |                 |
+               native ingestion --> indexed reconciliation
+                     |                 |
+             byte identities + complete native report
+                     |
+               compact JSON + SHA-256
+                     |
+          independent full offline replay
+```
+
+The CLI captures valid UTF-8 input snapshots once and parses those same
+strings. Hashes refer to their exact bytes, not normalized decoded records.
+The implementation fingerprints cover the CLI and both native modules and
+are checked before and after reconciliation. Receipt verification requires
+the original sources, recomputes the complete canonical native payload, and
+compares the entire serialization, rejecting duplicate keys, modified lines,
+forged rehashed outputs and alternate schema bytes without permissive receipt
+parsing. An independent digest can identify one exact artifact. No private
+source data are transmitted; report lineage is local and may itself be
+sensitive. Hashing is not signing and is not a payment instruction.

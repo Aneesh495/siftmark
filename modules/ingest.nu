@@ -1,6 +1,6 @@
 # Explicit version-one schema. Inputs are local, read-only, bounded to a flat
 # set of mapped fields and explicitly allowed extra columns.
-def raw-text [file: path, label: string]: nothing -> string {
+export def raw-text [file: path, label: string]: nothing -> string {
     if ($file | path type) != "file" {
         error make {msg: $"($label) must be a regular file"}
     }
@@ -50,8 +50,7 @@ def validate-side [shape: any, side: string]: nothing -> record {
     $shape
 }
 
-export def read-schema [file: path]: nothing -> record {
-    let raw = (raw-text $file "schema")
+export def parse-schema [raw: string]: nothing -> record {
     let schema = ($raw | from json --strict)
     if not (($schema | describe) | str starts-with "record") {
         error make {msg: "Schema must be a JSON object"}
@@ -72,8 +71,7 @@ export def read-schema [file: path]: nothing -> record {
 }
 
 # Back-compatible unmapped JSON arrays.
-export def read-flat-json [file: path, names: list, side: string]: nothing -> any {
-    let raw = (raw-text $file $side)
+export def parse-flat-json [raw: string, names: list, side: string]: nothing -> any {
     let rows = ($raw | from json --strict)
     let kind = ($rows | describe)
     if not (($kind | str starts-with "list") or ($kind | str starts-with "table")) {
@@ -85,8 +83,7 @@ export def read-flat-json [file: path, names: list, side: string]: nothing -> an
     $rows
 }
 
-def read-csv [file: path, names: list, side: string]: nothing -> any {
-    let raw = (raw-text $file $side)
+def parse-csv [raw: string, names: list, side: string]: nothing -> any {
     # The CSV reader's width check is strict, but its quote handling and blank
     # line skipping are permissive. Validate a complete comma-separated grammar
     # first, allowing escaped quotes, CRLF/LF and quoted embedded line breaks.
@@ -124,12 +121,12 @@ def exact-minor [value: any, format: string, label: string]: nothing -> int {
     }
 }
 
-export def read-mapped [file: path, shape: record, side: string]: nothing -> list {
+export def parse-mapped [raw: string, shape: record, side: string]: nothing -> list {
     let names = (fields $shape)
     let rows = if $shape.format == "json" {
-        read-flat-json $file $names $side
+        parse-flat-json $raw $names $side
     } else {
-        read-csv $file $names $side
+        parse-csv $raw $names $side
     }
     $rows | enumerate | each {|item|
         let row = $item.item
@@ -153,4 +150,17 @@ export def read-mapped [file: path, shape: record, side: string]: nothing -> lis
         let minor = (exact-minor ($row | get $shape.amount_minor) $shape.format $label)
         {id: $id, currency: $currency, amount_minor: $minor, source: $row}
     }
+}
+
+
+# Keep the file-facing adapters usable by callers; reconciliation uses explicit
+# captured byte snapshots to bind what was hashed to what was evaluated.
+export def read-schema [file: path]: nothing -> record {
+    parse-schema (raw-text $file "schema")
+}
+export def read-flat-json [file: path, names: list, side: string]: nothing -> any {
+    parse-flat-json (raw-text $file $side) $names $side
+}
+export def read-mapped [file: path, shape: record, side: string]: nothing -> list {
+    parse-mapped (raw-text $file $side) $shape $side
 }
