@@ -37,6 +37,7 @@ class PackageTests(unittest.TestCase):
                 self.assertIn("siftmark/tests/native-ingest-policy.nu", names)
                 self.assertIn("siftmark/modules/summary.nu", names)
                 self.assertIn("siftmark/modules/candidates.nu", names)
+                self.assertIn("siftmark/modules/assignment.nu", names)
                 self.assertIn("siftmark/tests/native-candidates.nu", names)
                 self.assertTrue(all(n.startswith("siftmark/") and "/.build/" not in n
                                     and "/.git/" not in n for n in names))
@@ -122,6 +123,14 @@ class PackageTests(unittest.TestCase):
                                             cwd=root, capture_output=True, text=True, timeout=15)
             self.assertEqual(original_graph.returncode, 0, original_graph.stderr)
             self.assertEqual(graph.stdout, original_graph.stdout)
+            assignment = self.run_cli(link, root, "assignment", a, b)
+            self.assertEqual(assignment.returncode, 0, assignment.stderr)
+            self.assertEqual(json.loads(assignment.stdout)["format"], "siftmark-assignment-v1")
+            original_assignment = subprocess.run([str(NU), "--no-config-file", str(ROOT / "siftmark.nu"),
+                                                  "assignment", str(a), str(b)], cwd=root,
+                                                 capture_output=True, text=True, timeout=15)
+            self.assertEqual(original_assignment.returncode, 0, original_assignment.stderr)
+            self.assertEqual(assignment.stdout, original_assignment.stdout)
             denial = self.run_cli(link, root, a, b, "--policy", fixtures / "policy-review.json", "--receipt")
             self.assertEqual(denial.returncode, 3, denial.stderr)
             self.assertFalse(json.loads(denial.stdout)["policy"]["passed"])

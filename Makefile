@@ -11,6 +11,7 @@ native-test:
 	@$(NU) --no-config-file tests/native-summary.nu
 	@$(NU) --no-config-file tests/native-ingest-policy.nu
 	@$(NU) --no-config-file tests/native-candidates.nu
+	@$(NU) --no-config-file tests/native-assignment.nu
 
 test: native-test
 	NU="$(NU)" $(PYTHON) -m unittest discover -s tests -v

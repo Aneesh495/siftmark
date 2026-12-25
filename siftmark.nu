@@ -1,5 +1,6 @@
 use modules/core.nu reconcile
 use modules/candidates.nu candidate-graph
+use modules/assignment.nu solve-graph
 use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped object-field-count]
 use modules/policy.nu [parse-policy evaluate-policy]
 use modules/summary.nu [summary-for batch-summary-for]
@@ -115,27 +116,43 @@ def main [left: path, right: path, --schema: path, --grouped, --receipt, --verif
 
 # Candidate discovery is explicitly separate from exact reconciliation.
 # Source identities bind the graph to the actual bytes, including mapped extras.
+def candidate-command [left: path, right: path, schema: any, identifier: string, max_gap: int, pair_cap: int]: nothing -> record {
+    let left_raw = (raw-text $left "left")
+    let right_raw = (raw-text $right "right")
+    let schema_raw = if $schema == null { null } else { raw-text $schema "schema" }
+    let graph = if $schema_raw == null {
+        let names = [id currency amount_minor]
+        let a = (parse-flat-json $left_raw $names "left")
+        let b = (parse-flat-json $right_raw $names "right")
+        candidate-graph $a $b false $identifier $max_gap $pair_cap
+    } else {
+        let mapping = (parse-schema $schema_raw)
+        let a = (parse-mapped $left_raw $mapping.left "left")
+        let b = (parse-mapped $right_raw $mapping.right "right")
+        candidate-graph $a $b true $identifier $max_gap $pair_cap
+    }
+    $graph | insert sources {
+        left: (source-identity $left_raw)
+        right: (source-identity $right_raw)
+        schema: (if $schema_raw == null { null } else { source-identity $schema_raw })
+    }
+}
+
+
 def "main candidates" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000] {
     let result = try {
-        let left_raw = (raw-text $left "left")
-        let right_raw = (raw-text $right "right")
-        let schema_raw = if $schema == null { null } else { raw-text $schema "schema" }
-        let graph = if $schema_raw == null {
-            let names = [id currency amount_minor]
-            let a = (parse-flat-json $left_raw $names "left")
-            let b = (parse-flat-json $right_raw $names "right")
-            candidate-graph $a $b false $identifier $max_gap $pair_cap
-        } else {
-            let mapping = (parse-schema $schema_raw)
-            let a = (parse-mapped $left_raw $mapping.left "left")
-            let b = (parse-mapped $right_raw $mapping.right "right")
-            candidate-graph $a $b true $identifier $max_gap $pair_cap
-        }
-        $graph | insert sources {
-            left: (source-identity $left_raw)
-            right: (source-identity $right_raw)
-            schema: (if $schema_raw == null { null } else { source-identity $schema_raw })
-        }
+        candidate-command $left $right $schema $identifier $max_gap $pair_cap
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    $result | to json --raw
+}
+
+def "main assignment" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000] {
+    let result = try {
+        let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap)
+        solve-graph $graph $state_cap
     } catch {|error|
         print --stderr $error.msg
         exit 2
