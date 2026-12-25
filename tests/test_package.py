@@ -205,7 +205,8 @@ class PackageTests(unittest.TestCase):
                                       "--verify-receipt", receipt)
             self.assertEqual(wrong_rule.returncode, 2, wrong_rule.stderr)
             changed = root / "changed-fixture.json"
-            changed.write_bytes(a.read_bytes() + b"\\n")
+            changed.write_bytes(a.read_bytes() + bytes([10]))
+            self.assertEqual(json.loads(changed.read_text()), json.loads(a.read_text()))
             wrong_source = self.run_cli(link, root, "assignment-review", changed, b, *flags, "--policy", policy,
                                         "--verify-receipt", receipt)
             self.assertEqual(wrong_source.returncode, 2, wrong_source.stderr)
