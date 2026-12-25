@@ -426,11 +426,17 @@ the signed-64 input range. The output provides two different witnesses if
 the optimum is ambiguous, the count of all optimal matchings, their union
 of possible pairs, and the intersection of forced pairs. It is diagnostic
 only: no matching is approved, no source rows are changed, no funds moved.
-The bounded oracle currently permits 24 active vertices per side and a
-state-attempt cap of 1–250000 (default 100000). It fails closed on excess
-rather than reporting a partially explored optimum. Large disjoint
-components will be addressed separately; no arbitrary-scale optimizer
-claim is made.
+The solver indexes incident edges and separates connected bipartite
+components; each component permits 24 active vertices per side and shares
+one state-attempt budget of 1–250000 (default 100000). Component optima add
+in cardinality and exact penalty, and their optimal sets combine as a
+Cartesian product. The report includes deterministic component evidence
+and `optimum_count_factors` (non-unit factors, empty product 1).
+`optimum_count` is a signed-64 integer when representable and null otherwise;
+the factors are always exact, including counts above signed-64 range.
+An alternate witness changes the first ambiguous component only. Oversized
+connected components and exhausted shared budgets fail closed; no
+arbitrary-scale or approximate optimizer claim is made.
 
 
 For mapped exports with explicitly declared integer time-tick extra columns,
