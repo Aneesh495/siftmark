@@ -130,3 +130,103 @@ class AssignmentChangeTests(unittest.TestCase):
                 rows.append(row("new",rng.choice("ab"),rng.randrange(7)))
                 rows[0]["amount_minor"]+=1
             self.check(old,new,gap=rng.randrange(3))
+
+    def test_change_receipt_binds_analysis_and_both_replayed_captures(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            schema = root / "schema.json"
+            schema.write_text(json.dumps(SCHEMA))
+            cli = [NU, "--no-config-file", str(ROOT/"siftmark.nu")]
+            flags = ["--schema", str(schema), "--max-gap", "2"]
+            before = ([row("a", amount=0), row("b", amount=3)],
+                      [row("x", amount=0), row("y", amount=3)])
+            after = ([*before[0], row("bridge", amount=1)], before[1])
+            captures, digests = [], []
+            for i, pair in enumerate((before, after)):
+                left, right, receipt = (root/f"{i}-{name}.json" for name in ("left", "right", "receipt"))
+                for file, rows in zip((left, right), pair):
+                    file.write_text(json.dumps(rows))
+                result = subprocess.run([*cli, "assignment", str(left), str(right), *flags, "--receipt"],
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                receipt.write_text(result.stdout)
+                captures.extend(map(str, (left, right, receipt)))
+                digests.append(json.loads(result.stdout)["receipt_sha256"])
+            args = [*cli, "assignment-change", *captures, *flags, "--left-key", "stable",
+                    "--right-key", "stable", "--previous-sha256", digests[0], "--current-sha256", digests[1]]
+
+            def run(*extra):
+                return subprocess.run([*args, *map(str, extra)], capture_output=True, text=True, timeout=30)
+
+            plain = run()
+            first = run("--receipt")
+            second = run("--receipt")
+            self.assertEqual(plain.returncode, 0, plain.stderr)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(second.stdout, first.stdout)
+            data = json.loads(first.stdout)
+            self.assertEqual(data["format"], "siftmark-assignment-change-receipt-v1")
+            self.assertEqual(data["evidence"], json.loads(plain.stdout)["evidence"])
+            self.assertEqual([data["previous"]["receipt_sha256"], data["current"]["receipt_sha256"]], digests)
+            self.assertEqual(data["implementation"]["modules/change.nu"],
+                             hashlib.sha256((ROOT/"modules/change.nu").read_bytes()).hexdigest())
+            for label, files in (("previous_sources", captures[:2]), ("current_sources", captures[3:5])):
+                for side, file in zip(("left", "right"), files):
+                    raw = Path(file).read_bytes()
+                    self.assertEqual(data[label][side], {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)})
+            encoded, suffix = first.stdout.strip().rsplit(',"receipt_sha256":', 1)
+            digest = hashlib.sha256((encoded+"}").encode()).hexdigest()
+            self.assertEqual(digest, data["receipt_sha256"])
+            path = root/"change.json"
+            path.write_text(first.stdout)
+            verified = run("--verify-receipt", path, "--expected-sha256", digest)
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertEqual(json.loads(verified.stdout), {"verified": True, "operation": "assignment-change",
+                                                           "receipt_sha256": digest})
+            for invalid in (("--verify-receipt", path, "--expected-sha256", "0"*64),
+                            ("--receipt", "--verify-receipt", path),
+                            ("--expected-sha256", digest)):
+                failure = run(*invalid)
+                self.assertEqual(failure.returncode, 2, failure.stderr)
+                self.assertEqual(failure.stdout.strip(), "")
+            # Difference in a reported objective/closure must not verify, even
+            # with an independently supplied expected digest.
+            data["evidence"]["affected_keys"] = []
+            path.write_text(json.dumps(data, separators=(",", ":")))
+            failure = run("--verify-receipt", path, "--expected-sha256", digest)
+            self.assertEqual(failure.returncode, 2, failure.stderr)
+            self.assertEqual(failure.stdout.strip(), "")
+
+    def test_native_change_corpus_matches_independent_union_graph(self):
+        rng = random.Random(185001)
+        cases = []
+        for _ in range(200):
+            old = tuple([row(str(i), rng.choice("ab"), rng.randrange(7), rng.choice(["USD","EUR"]))
+                         for i in range(4)] for side in range(2))
+            new = tuple([dict(r) for r in rows] for rows in old)
+            for rows in new:
+                rng.shuffle(rows)
+                if rng.choice([False, True]):
+                    rows.pop()
+                    rows.append(row("new", rng.choice("ab"), rng.randrange(7)))
+                rows[0]["amount_minor"] += rng.choice([-1, 0, 1])
+            cases.append(dict(before=old, after=new, gap=rng.randrange(3)))
+        n = 1000
+        old = ([row(f"l{i}", f"pair{i}", i) for i in range(n)],
+               [row(f"r{i}", f"pair{i}", i) for i in range(n)])
+        changed = [dict(x) for x in old[0]]
+        changed[17]["memo"] = "changed source evidence"
+        changed[999]["amount_minor"] += 1
+        cases.append(dict(before=old, after=(changed, old[1]), gap=0))
+        expected = [independent(case["before"], case["after"], case["gap"]) for case in cases]
+        self.assertEqual(len(expected[-1]), 4)
+        with tempfile.TemporaryDirectory() as tmp:
+            corpus = Path(tmp)/"corpus.json"
+            corpus.write_text(json.dumps(cases))
+            output = subprocess.run([NU, "--no-config-file", str(ROOT/"tests/native-assignment-change.nu"),
+                                     str(corpus)], capture_output=True,text=True,timeout=90)
+        self.assertEqual(output.returncode, 0, output.stderr)
+        actual = [{tuple(json.loads(k)) for k in keys} for keys in json.loads(output.stdout)]
+        self.assertEqual(actual, expected)
+        print("Native change closure: 200 generated controls and 1,000 sparse components")

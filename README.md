@@ -510,3 +510,15 @@ The output lists affected keys (canonical JSON triples), affected component
 objectives and exact optimum counts, and untouched component counts. This is
 an explanation of complete recomputation, not an incremental speedup claim or
 a recommendation to alter financial records.
+
+
+For an immutable comparison artifact, add `--receipt` to the same
+`assignment-change` invocation. Store the exact output and its digest
+separately. Replay with the same explicit capture paths, rule, identity
+fields and caps, replacing `--receipt` with
+`--verify-receipt change.json --expected-sha256 <digest>`. Both assignment
+receipts must still independently replay; the new comparison receipt
+also binds the change-analysis implementation, runtime, source identities,
+and full closure evidence. It is not a signature or an authorization to
+make adjustments. Regenerate the underlying assignment receipts when
+changing evaluator versions.

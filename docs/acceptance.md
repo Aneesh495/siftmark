@@ -98,3 +98,14 @@ against an independently invoked native receipt. Tests reject duplicate
 jobs/fields, invalid flags, symlinks escaping the manifest directory, tampered
 sources and raw manifest drift. Empty batches are explicitly valid; a malformed
 job suppresses every partial result.
+
+
+## Change analysis receipt and closure oracle
+
+The standard source and relocated suites compare native change closure
+against an independent union-edge fixed point across 200 deterministic
+generated controls and one 1,000-component sparse capture. The CLI tests
+also exercise source digests, both assignment receipt digests, native
+implementation binding, deterministic output, detached expected digest,
+and rejection of altered comparison evidence or incompatible flags.
+These are synthetic diagnostics, not measurements of financial quality.
