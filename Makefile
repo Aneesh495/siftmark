@@ -10,6 +10,7 @@ native-test:
 	@test "$$($(NU) --version)" = "0.118.0"
 	@$(NU) --no-config-file tests/native-summary.nu
 	@$(NU) --no-config-file tests/native-ingest-policy.nu
+	@$(NU) --no-config-file tests/native-candidates.nu
 
 test: native-test
 	NU="$(NU)" $(PYTHON) -m unittest discover -s tests -v
