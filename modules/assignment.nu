@@ -13,7 +13,7 @@ def add-gap [state: record, gap: int]: nothing -> record {
 # Enumerate only injective partial matchings, with an explicit work budget.
 # All optimal ties are retained within that budget; guessing a winner or
 # truncating the frontier would misrepresent the ambiguity.
-def solve-component [edges: list, state_cap: int]: nothing -> record {
+def solve-component [edges: list, state_cap: int, coverage: bool]: nothing -> record {
     let left_keys = if ($edges | is-empty) { [] } else { $edges | get left_position | uniq | sort }
     let right_keys = if ($edges | is-empty) { [] } else { $edges | get right_position | uniq | sort }
     if ($left_keys | length) > 24 or ($right_keys | length) > 24 {
@@ -57,7 +57,7 @@ def solve-component [edges: list, state_cap: int]: nothing -> record {
         ($optima | where {|state| $edge in $state.pairs} | length) == $count
     })
     let possible = ($optima | each {|state| $state.pairs} | flatten | uniq)
-    {
+    let result = {
         format: "siftmark-assignment-v1"
         state_cap: $state_cap
         examined_attempts: $examined
@@ -68,6 +68,16 @@ def solve-component [edges: list, state_cap: int]: nothing -> record {
         alternative_witness: $alternative
         forced_pairs: $forced
         possible_pairs: (if ($possible | is-empty) { [] } else { $possible | sort-by left_position right_position })
+    }
+    if not $coverage { return $result }
+    # Intersection of covered vertices is not the projection of forced edges.
+    let left_possible = if ($possible | is-empty) { [] } else { $possible | get left_position | uniq | sort }
+    let right_possible = if ($possible | is-empty) { [] } else { $possible | get right_position | uniq | sort }
+    $result | insert coverage {
+        left_guaranteed: ($left_possible | where {|v| ($optima | where {|state| $v in ($state.pairs | get left_position)} | length) == $count})
+        right_guaranteed: ($right_possible | where {|v| ($optima | where {|state| $v in $state.used_right} | length) == $count})
+        left_possible: $left_possible
+        right_possible: $right_possible
     }
 }
 
@@ -136,7 +146,7 @@ def sorted-pairs [pairs: list]: nothing -> list {
 # and a Cartesian product of their optimum sets. One global work cap still
 # covers all candidate attempts. The count factors are exact even when their
 # product cannot be encoded as a machine integer.
-export def solve-general-graph [graph: record, state_cap: int]: nothing -> record {
+export def solve-general-graph [graph: record, state_cap: int, --coverage]: nothing -> record {
     if $state_cap < 1 or $state_cap > 250000 {
         error make {msg: "assignment state cap must be 1..250000"}
     }
@@ -155,9 +165,19 @@ export def solve-general-graph [graph: record, state_cap: int]: nothing -> recor
     mut forced = []
     mut possible = []
     mut evidence = []
+    mut lg = []
+    mut rg = []
+    mut lp = []
+    mut rp = []
     for component in $partition {
         let remaining = ($state_cap - $examined)
-        let solved = (solve-component $component.edges $remaining)
+        let solved = (solve-component $component.edges $remaining $coverage)
+        if $coverage {
+            $lg = ($lg | append $solved.coverage.left_guaranteed)
+            $rg = ($rg | append $solved.coverage.right_guaranteed)
+            $lp = ($lp | append $solved.coverage.left_possible)
+            $rp = ($rp | append $solved.coverage.right_possible)
+        }
         $examined += $solved.examined_attempts
         $cardinality += $solved.objective.cardinality
         let carry = ($lo + $solved.objective.total_gap_minor_remainder)
@@ -192,7 +212,7 @@ export def solve-general-graph [graph: record, state_cap: int]: nothing -> recor
             optimum_count: $factor
         })
     }
-    {
+    let result = {
         format: "siftmark-assignment-v1"
         state_cap: $state_cap
         examined_attempts: $examined
@@ -208,8 +228,9 @@ export def solve-general-graph [graph: record, state_cap: int]: nothing -> recor
         possible_pairs: (sorted-pairs $possible)
         graph: $graph
     }
+    if not $coverage { return $result }
+    coverage-envelope $result $lg $rg $lp $rp
 }
-
 
 # A disjoint graph has exactly one candidate at each active endpoint. The
 # cardinality-first optimum takes them all; no search or tie exists. Charge
@@ -271,4 +292,38 @@ export def solve-graph [graph: record, state_cap: int]: nothing -> record {
         possible_pairs: $pairs
         graph: $graph
     }
+}
+
+# Position-keyed membership avoids a quadratic scan of isolated vertices.
+def classify-coverage [rows: list, guaranteed: list, possible: list]: nothing -> record {
+    let g = if ($guaranteed | is-empty) { {} } else { $guaranteed | group-by {|v| $"p($v)"} }
+    let p = if ($possible | is-empty) { {} } else { $possible | group-by {|v| $"p($v)"} }
+    let positions = ($rows | each {|row| $row.position} | sort)
+    {
+        guaranteed: ($guaranteed | sort)
+        possible_not_guaranteed: ($positions | where {|v| (try { $p | get $"p($v)" | is-not-empty } catch { false }) and (not (try { $g | get $"p($v)" | is-not-empty } catch { false }))})
+        never: ($positions | where {|v| not (try { $p | get $"p($v)" | is-not-empty } catch { false })})
+    }
+}
+
+def coverage-envelope [assignment: record, lg: list, rg: list, lp: list, rp: list]: nothing -> record {
+    {
+        format: "siftmark-assignment-coverage-v1"
+        assignment: $assignment
+        assignment_sha256: ($assignment | to json --raw | hash sha256)
+        left: (classify-coverage $assignment.graph.left $lg $lp)
+        right: (classify-coverage $assignment.graph.right $rg $rp)
+    }
+}
+
+export def solve-coverage [graph: record, state_cap: int]: nothing -> record {
+    let edges = $graph.edges
+    let count = ($edges | length)
+    if $count == 0 { return (solve-general-graph $graph $state_cap --coverage) }
+    let l = ($edges | get left_position | uniq)
+    let r = ($edges | get right_position | uniq)
+    if ($l | length) != $count or ($r | length) != $count {
+        return (solve-general-graph $graph $state_cap --coverage)
+    }
+    coverage-envelope (solve-graph $graph $state_cap) $l $r $l $r
 }

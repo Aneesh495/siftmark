@@ -1,6 +1,6 @@
 use modules/core.nu reconcile
 use modules/candidates.nu candidate-graph
-use modules/assignment.nu solve-graph
+use modules/assignment.nu [solve-graph solve-coverage]
 use modules/change.nu assignment-change
 use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped object-field-count]
 use modules/policy.nu [parse-policy evaluate-policy]
@@ -162,7 +162,7 @@ def candidate-command [left: path, right: path, schema: any, identifier: string,
 # Do not parse a supplied receipt to choose inputs, rules or an operation.
 def graph-fingerprints [operation: string]: nothing -> record {
     let files = ["siftmark.nu" "modules/core.nu" "modules/ingest.nu" "modules/candidates.nu"]
-    let paths = if $operation == "assignment" { $files | append "modules/assignment.nu" } else { $files }
+    let paths = if $operation in ["assignment" "assignment-coverage"] { $files | append "modules/assignment.nu" } else { $files }
     $paths | reduce -f {} {|relative, acc|
         let source = ([$ROOT $relative] | path join)
         $acc | insert $relative (raw-text $source "implementation" | hash sha256)
@@ -181,13 +181,13 @@ def graph-operation [operation: string, left: path, right: path, schema: any, id
     let bind = ($receipt or $verify_receipt != null)
     let before = if $bind { graph-fingerprints $operation } else { {} }
     let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule)
-    let result = if $operation == "assignment" { solve-graph $graph $state_cap } else { $graph }
+    let result = if $operation == "assignment" { solve-graph $graph $state_cap } else if $operation == "assignment-coverage" { solve-coverage $graph $state_cap } else { $graph }
     if not $bind { return {encoded: ($result | to json --raw), sealed: null} }
     if (graph-fingerprints $operation) != $before {
         error make {msg: "implementation changed during graph operation"}
     }
     let payload = {
-        format: (if $operation == "assignment" { "siftmark-assignment-receipt-v1" } else { "siftmark-candidate-graph-receipt-v1" })
+        format: (if $operation == "assignment" { "siftmark-assignment-receipt-v1" } else if $operation == "assignment-coverage" { "siftmark-assignment-coverage-receipt-v1" } else { "siftmark-candidate-graph-receipt-v1" })
         operation: $operation
         runtime: (version | get version)
         implementation: $before
@@ -221,6 +221,16 @@ def "main assignment" [left: path, right: path, --schema: path, --identifier: st
     try {
         let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
         (graph-operation "assignment" $left $right $schema $identifier $max_gap $pair_cap $state_cap $time_rule $receipt $verify_receipt $expected_sha256).encoded
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+}
+
+def "main assignment-coverage" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --receipt, --verify-receipt: path, --expected-sha256: string] {
+    try {
+        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
+        (graph-operation "assignment-coverage" $left $right $schema $identifier $max_gap $pair_cap $state_cap $time_rule $receipt $verify_receipt $expected_sha256).encoded
     } catch {|error|
         print --stderr $error.msg
         exit 2

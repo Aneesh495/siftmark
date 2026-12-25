@@ -60,6 +60,57 @@ class AssignmentTests(unittest.TestCase):
         else:
             self.assertIsNone(data["alternative_witness"])
 
+    def test_coverage_against_all_optimal_vertex_sets(self):
+        import hashlib
+        rng = random.Random(2050)
+        controls = [
+            ([row("x",0)], [row("x",0),row("x",0)], "exact",0),
+            ([row("x",0),row("x",0)], [row("x",0)], "exact",0),
+            ([row("x",0),row("lonely",0)], [row("x",0),row("x",1)],"exact",1),
+            ([row("a",0),row("b",0)], [row("a",0),row("a",0),row("b",0),row("b",0)],"exact",0),
+            ([], [row("x",0)], "exact",0),
+        ]
+        for _ in range(100):
+            a,b = [[row(rng.choice(["a","b"]),rng.randrange(-3,4),
+                        rng.choice(["USD","EUR"])) for _ in range(rng.randrange(5))]
+                   for _ in range(2)]
+            controls.append((a,b,rng.choice(["exact","any"]),rng.randrange(4)))
+        for a,b,mode,gap in controls:
+            with tempfile.TemporaryDirectory() as tmp:
+                left,right = [Path(tmp)/n for n in ["a.json","b.json"]]
+                left.write_text(json.dumps(a))
+                right.write_text(json.dumps(b))
+                flags = [str(left),str(right),"--identifier",mode,"--max-gap",str(gap)]
+                def call(op, *extra):
+                    return subprocess.run([NU,"--no-config-file",str(ROOT/"siftmark.nu"),
+                                           op,*flags,*extra],capture_output=True,text=True,timeout=30)
+                result = call("assignment-coverage")
+                self.assertEqual(result.returncode,0,result.stderr)
+                report = json.loads(result.stdout)
+                old = call("assignment")
+                self.assertEqual(old.returncode,0,old.stderr)
+                self.assertEqual(report["assignment"],json.loads(old.stdout))
+                self.assertEqual(report["assignment_sha256"],
+                                 hashlib.sha256(old.stdout.rstrip("\n").encode()).hexdigest())
+                _, solutions = all_optima(a,b,mode,gap)
+                for side,n in [("left",len(a)),("right",len(b))]:
+                    sets = [{e[side+"_position"] for e in sol} for sol in solutions]
+                    every = set.intersection(*sets)
+                    some = set.union(*sets)
+                    self.assertEqual(report[side], dict(guaranteed=sorted(every),
+                                     possible_not_guaranteed=sorted(some-every),
+                                     never=sorted(set(range(n))-some)))
+                if len(a)==1 and len(b)==2 and a[0]==b[0]==b[1]:
+                    sealed=call("assignment-coverage","--receipt")
+                    self.assertEqual(sealed.returncode,0,sealed.stderr)
+                    receipt=Path(tmp)/"receipt.json"
+                    receipt.write_text(sealed.stdout)
+                    replay=call("assignment-coverage","--verify-receipt",str(receipt))
+                    self.assertEqual(replay.returncode,0,replay.stderr)
+                    self.assertTrue(json.loads(replay.stdout)["verified"])
+                    self.assertEqual(call("assignment","--verify-receipt",str(receipt)).returncode,2)
+                    self.assertEqual(call("assignment-coverage","--state-cap","1").returncode,2)
+
     def test_small_graphs_against_all_injective_assignments(self):
         rng = random.Random(155001)
         for _ in range(35):
