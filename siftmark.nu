@@ -116,20 +116,37 @@ def main [left: path, right: path, --schema: path, --grouped, --receipt, --verif
 
 # Candidate discovery is explicitly separate from exact reconciliation.
 # Source identities bind the graph to the actual bytes, including mapped extras.
-def candidate-command [left: path, right: path, schema: any, identifier: string, max_gap: int, pair_cap: int]: nothing -> record {
+def time-policy [left_field: any, right_field: any, max_ticks: any]: nothing -> any {
+    if $left_field == null and $right_field == null and $max_ticks == null { return null }
+    if $left_field == null or $right_field == null or $max_ticks == null {
+        error make {msg: "time window requires both declared fields and max-time-gap"}
+    }
+    if ($left_field | str trim | is-empty) or ($right_field | str trim | is-empty) or $max_ticks < 0 {
+        error make {msg: "time window field names must be nonempty and time gap nonnegative"}
+    }
+    {left_field: $left_field, right_field: $right_field, max_gap_ticks: $max_ticks}
+}
+
+def candidate-command [left: path, right: path, schema: any, identifier: string, max_gap: int, pair_cap: int, time_rule: any]: nothing -> record {
     let left_raw = (raw-text $left "left")
     let right_raw = (raw-text $right "right")
     let schema_raw = if $schema == null { null } else { raw-text $schema "schema" }
     let graph = if $schema_raw == null {
+        if $time_rule != null { error make {msg: "time window requires an explicit mapped schema"} }
         let names = [id currency amount_minor]
         let a = (parse-flat-json $left_raw $names "left")
         let b = (parse-flat-json $right_raw $names "right")
         candidate-graph $a $b false $identifier $max_gap $pair_cap
     } else {
         let mapping = (parse-schema $schema_raw)
+        if $time_rule != null {
+            if not ($time_rule.left_field in $mapping.left.extra) or not ($time_rule.right_field in $mapping.right.extra) {
+                error make {msg: "time fields must occur in the declared mapped extras"}
+            }
+        }
         let a = (parse-mapped $left_raw $mapping.left "left")
         let b = (parse-mapped $right_raw $mapping.right "right")
-        candidate-graph $a $b true $identifier $max_gap $pair_cap
+        candidate-graph $a $b true $identifier $max_gap $pair_cap $time_rule
     }
     $graph | insert sources {
         left: (source-identity $left_raw)
@@ -139,9 +156,10 @@ def candidate-command [left: path, right: path, schema: any, identifier: string,
 }
 
 
-def "main candidates" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000] {
+def "main candidates" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int] {
     let result = try {
-        candidate-command $left $right $schema $identifier $max_gap $pair_cap
+        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
+        candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule
     } catch {|error|
         print --stderr $error.msg
         exit 2
@@ -149,9 +167,10 @@ def "main candidates" [left: path, right: path, --schema: path, --identifier: st
     $result | to json --raw
 }
 
-def "main assignment" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000] {
+def "main assignment" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int] {
     let result = try {
-        let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap)
+        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
+        let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule)
         solve-graph $graph $state_cap
     } catch {|error|
         print --stderr $error.msg

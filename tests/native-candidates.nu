@@ -20,4 +20,11 @@ def main [] {
     assert equal $extreme.edges []
     assert equal $extreme.isolated_left [0]
     assert equal (candidate-graph [] [] false exact 0 1).edges []
+    let timed_left = [{id: x currency: USD amount_minor: 0 source: {clock: "5"}}]
+    let timed_right = [{id: x currency: USD amount_minor: 0 source: {ts: 7}} {id: x currency: USD amount_minor: 0 source: {ts: 8}}]
+    let timed = (candidate-graph $timed_left $timed_right true exact 0 2 {left_field: clock right_field: ts max_gap_ticks: 2})
+    assert equal ($timed.edges | get time_gap_ticks) [2]
+    assert equal $timed.isolated_right [1]
+    assert equal $timed.left.0.source.clock "5"
+
 }

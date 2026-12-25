@@ -11,17 +11,45 @@ def distance [x: int, y: int]: nothing -> any {
     $high - $low
 }
 
+# Time is an explicitly declared integer tick field. No locale, timestamp
+# format or timezone is inferred. CSV-like canonical strings and JSON signed
+# integers are accepted; missing, null, fractional or out-of-range ticks fail.
+def time-tick [row: record, field: string, side: string]: nothing -> int {
+    if not ($field in ($row.source | columns)) {
+        error make {msg: $"($side) row ($row.position) missing declared time field"}
+    }
+    let raw = ($row.source | get $field)
+    if ($raw | describe) == "int" { return $raw }
+    if ($raw | describe) != "string" or not ($raw =~ '^-?(0|[1-9][0-9]*)$') {
+        error make {msg: $"($side) row ($row.position) time tick must be a canonical integer"}
+    }
+    try { $raw | into int } catch {
+        error make {msg: $"($side) row ($row.position) time tick exceeds signed 64-bit range"}
+    }
+}
+
 # The graph is evidence only: it never creates financial adjustments or
 # chooses a match. Both full ordered vertex lists survive isolation.
-export def candidate-graph [left: any, right: any, mapped: bool, identifier: string, max_gap: int, pair_cap: int]: nothing -> record {
+export def candidate-graph [left: any, right: any, mapped: bool, identifier: string, max_gap: int, pair_cap: int, time_rule: any = null]: nothing -> record {
     if not ($identifier in [exact any]) {
         error make {msg: "identifier mode must be exact or any"}
     }
     if $max_gap < 0 or $pair_cap < 1 or $pair_cap > 500000 {
         error make {msg: "candidate tolerance must be nonnegative and pair cap must be 1..500000"}
     }
-    let a = (typed-rows $left "left" $mapped)
-    let b = (typed-rows $right "right" $mapped)
+    if $time_rule != null {
+        if not $mapped or $time_rule.max_gap_ticks < 0 {
+            error make {msg: "time window requires mapped rows and a nonnegative gap"}
+        }
+    }
+    let raw_a = (typed-rows $left "left" $mapped)
+    let raw_b = (typed-rows $right "right" $mapped)
+    let a = if $time_rule == null { $raw_a } else {
+        $raw_a | each {|row| $row | insert time_tick (time-tick $row $time_rule.left_field "left")}
+    }
+    let b = if $time_rule == null { $raw_b } else {
+        $raw_b | each {|row| $row | insert time_tick (time-tick $row $time_rule.right_field "right")}
+    }
     # Retain exact grouping keys instead of encoding them into delimiters.
     let tagged_a = ($a | each {|row|
         $row | insert side "left" | insert match_key (if $identifier == "exact" { $row.id } else { "" })
@@ -54,17 +82,26 @@ export def candidate-graph [left: any, right: any, mapped: bool, identifier: str
             $r | each {|y|
                 let gap = (distance $x.amount_minor $y.amount_minor)
                 if $gap != null and $gap <= $max_gap {
-                    {left_position: $x.position, right_position: $y.position, currency: $x.currency,
-                     amount_gap_minor: $gap, identical_id: ($x.id == $y.id)}
+                    let edge = {left_position: $x.position, right_position: $y.position, currency: $x.currency,
+                                amount_gap_minor: $gap, identical_id: ($x.id == $y.id)}
+                    if $time_rule == null {
+                        $edge
+                    } else {
+                        let tick_gap = (distance $x.time_tick $y.time_tick)
+                        if $tick_gap != null and $tick_gap <= $time_rule.max_gap_ticks {
+                            $edge | insert time_gap_ticks $tick_gap
+                        } else { null }
+                    }
                 } else { null }
             } | compact
         } | flatten
     } | flatten | sort-by left_position right_position)
     let used_left = if ($edges | is-empty) { [] } else { $edges | get left_position | uniq }
     let used_right = if ($edges | is-empty) { [] } else { $edges | get right_position | uniq }
+    let base_rule = {identifier: $identifier, max_gap_minor: $max_gap, pair_cap: $pair_cap}
     {
         format: "siftmark-candidate-graph-v1"
-        rule: {identifier: $identifier, max_gap_minor: $max_gap, pair_cap: $pair_cap}
+        rule: (if $time_rule == null { $base_rule } else { $base_rule | insert time_window $time_rule })
         examined_pairs: $examined
         left: $a
         right: $b

@@ -431,3 +431,14 @@ state-attempt cap of 1–250000 (default 100000). It fails closed on excess
 rather than reporting a partially explored optimum. Large disjoint
 components will be addressed separately; no arbitrary-scale optimizer
 claim is made.
+
+
+For mapped exports with explicitly declared integer time-tick extra columns,
+both candidate and assignment commands accept
+`--left-time-field LEFT_EXTRA --right-time-field RIGHT_EXTRA --max-time-gap TICKS`.
+All three flags are required together; the schema must declare both names.
+The window is inclusive, stays within each currency, excludes gaps beyond
+signed-64 range and preserves the decoded source values. Exact integer ticks
+or canonical integer strings are accepted; timestamps, missing values and
+fractional ticks are rejected rather than inferred. The assignment objective
+continues to minimize amount gap among eligible edges; time is only a gate.
