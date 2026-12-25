@@ -168,7 +168,7 @@ def graph-fingerprints [operation: string]: nothing -> record {
     }
 }
 
-def graph-operation [operation: string, left: path, right: path, schema: any, identifier: string, max_gap: int, pair_cap: int, state_cap: int, time_rule: any, receipt: bool, verify_receipt: any, expected_sha256: any]: nothing -> string {
+def graph-operation [operation: string, left: path, right: path, schema: any, identifier: string, max_gap: int, pair_cap: int, state_cap: int, time_rule: any, receipt: bool, verify_receipt: any, expected_sha256: any]: nothing -> record {
     if $receipt and $verify_receipt != null {
         error make {msg: "receipt and verify-receipt are mutually exclusive"}
     }
@@ -181,7 +181,7 @@ def graph-operation [operation: string, left: path, right: path, schema: any, id
     let before = if $bind { graph-fingerprints $operation } else { {} }
     let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule)
     let result = if $operation == "assignment" { solve-graph $graph $state_cap } else { $graph }
-    if not $bind { return ($result | to json --raw) }
+    if not $bind { return {encoded: ($result | to json --raw), sealed: null} }
     if (graph-fingerprints $operation) != $before {
         error make {msg: "implementation changed during graph operation"}
     }
@@ -193,22 +193,23 @@ def graph-operation [operation: string, left: path, right: path, schema: any, id
         result: $result
     }
     let sha = ($payload | to json --raw | hash sha256)
-    let sealed = ($payload | insert receipt_sha256 $sha | to json --raw)
-    if $verify_receipt == null { return $sealed }
+    let sealed = ($payload | insert receipt_sha256 $sha)
+    let encoded = ($sealed | to json --raw)
+    if $verify_receipt == null { return {encoded: $encoded, sealed: $sealed} }
     let supplied = (raw-text $verify_receipt "graph receipt")
     if $expected_sha256 != null and $expected_sha256 != $sha {
         error make {msg: "graph receipt differs from independently supplied digest"}
     }
-    if $supplied != $sealed and $supplied != ($sealed + "\n") {
+    if $supplied != $encoded and $supplied != ($encoded + "\n") {
         error make {msg: "graph receipt differs from exact native replay"}
     }
-    {verified: true, operation: $operation, receipt_sha256: $sha} | to json --raw
+    {encoded: ({verified: true, operation: $operation, receipt_sha256: $sha} | to json --raw), sealed: $sealed}
 }
 
 def "main candidates" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --receipt, --verify-receipt: path, --expected-sha256: string] {
     try {
         let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
-        graph-operation "candidates" $left $right $schema $identifier $max_gap $pair_cap 0 $time_rule $receipt $verify_receipt $expected_sha256
+        (graph-operation "candidates" $left $right $schema $identifier $max_gap $pair_cap 0 $time_rule $receipt $verify_receipt $expected_sha256).encoded
     } catch {|error|
         print --stderr $error.msg
         exit 2
@@ -218,7 +219,63 @@ def "main candidates" [left: path, right: path, --schema: path, --identifier: st
 def "main assignment" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --receipt, --verify-receipt: path, --expected-sha256: string] {
     try {
         let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
-        graph-operation "assignment" $left $right $schema $identifier $max_gap $pair_cap $state_cap $time_rule $receipt $verify_receipt $expected_sha256
+        (graph-operation "assignment" $left $right $schema $identifier $max_gap $pair_cap $state_cap $time_rule $receipt $verify_receipt $expected_sha256).encoded
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+}
+
+# Compare independently replayed assignments against identical captured inputs.
+# Only explicit rule changes are allowed; neither supplied receipt chooses the
+# parameters, and no unverified witness is used even when its hash is valid.
+def assignment-delta [before: list, after: list]: nothing -> record {
+    let old = if ($before | is-empty) { {} } else { $before | group-by {|edge| $"($edge.left_position):($edge.right_position)"} }
+    let new = if ($after | is-empty) { {} } else { $after | group-by {|edge| $"($edge.left_position):($edge.right_position)"} }
+    {
+        removed: ($before | where {|edge|
+            let key = $"($edge.left_position):($edge.right_position)"
+            (try { $new | get $key | is-empty } catch { true })
+        })
+        added: ($after | where {|edge|
+            let key = $"($edge.left_position):($edge.right_position)"
+            (try { $old | get $key | is-empty } catch { true })
+        })
+    }
+}
+
+def assignment-snapshot [sealed: record]: nothing -> record {
+    let result = $sealed.result
+    {
+        receipt_sha256: $sealed.receipt_sha256
+        rule: $result.graph.rule
+        state_cap: $result.state_cap
+        objective: $result.objective
+        unique: $result.unique
+        optimum_count: $result.optimum_count
+        optimum_count_factors: $result.optimum_count_factors
+        component_count: $result.component_count
+        examined_attempts: $result.examined_attempts
+    }
+}
+
+def "main assignment-compare" [left: path, right: path, baseline: path, candidate: path, --schema: path, --baseline-identifier: string = "exact", --candidate-identifier: string = "exact", --baseline-max-gap: int = 0, --candidate-max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --baseline-sha256: string, --candidate-sha256: string] {
+    try {
+        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
+        let before = (graph-operation "assignment" $left $right $schema $baseline_identifier $baseline_max_gap $pair_cap $state_cap $time_rule false $baseline $baseline_sha256).sealed
+        let after = (graph-operation "assignment" $left $right $schema $candidate_identifier $candidate_max_gap $pair_cap $state_cap $time_rule false $candidate $candidate_sha256).sealed
+        if $before.result.graph.sources != $after.result.graph.sources or $before.implementation != $after.implementation or $before.runtime != $after.runtime {
+            error make {msg: "assignment comparison requires identical captured sources and implementation"}
+        }
+        {
+            format: "siftmark-assignment-scenario-v1"
+            sources: $before.result.graph.sources
+            baseline: (assignment-snapshot $before)
+            candidate: (assignment-snapshot $after)
+            edge_changes: (assignment-delta $before.result.graph.edges $after.result.graph.edges)
+            forced_changes: (assignment-delta $before.result.forced_pairs $after.result.forced_pairs)
+            possible_changes: (assignment-delta $before.result.possible_pairs $after.result.possible_pairs)
+        } | to json --raw
     } catch {|error|
         print --stderr $error.msg
         exit 2

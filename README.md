@@ -470,3 +470,23 @@ only the exact native serialization (optionally one final newline) is
 accepted. Tampered or rehashed evidence fails even without an expected
 digest. A digest is an identity check, not a signature or an approval to
 perform financial transactions.
+
+### Compare two assignment scenarios
+
+Create both receipts from the same captured inputs and implementation while
+explicitly changing the identifier rule and/or amount-gap limit:
+
+```sh
+siftmark assignment left.json right.json --max-gap 0 --receipt > baseline.json
+siftmark assignment left.json right.json --max-gap 2 --receipt > candidate.json
+siftmark assignment-compare left.json right.json baseline.json candidate.json \
+  --baseline-max-gap 0 --candidate-max-gap 2
+```
+
+The comparison replays both exact native receipts before reporting changed
+eligible, forced and possible edges, each scenario's exact objective and
+ambiguity factors, and both receipt identities. Supply identical relevant
+schema, time window and work caps for both scenarios; optional independent
+baseline/candidate SHA-256 checks bind externally held identities.
+The output describes changed evidence under declared rules, not a decision
+to accept a match or move funds.
