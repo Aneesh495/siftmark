@@ -1,6 +1,7 @@
 use std/assert
 use ../modules/candidates.nu candidate-graph
 use ../modules/assignment.nu solve-graph
+use ../modules/change.nu assignment-change
 
 def main [] {
     let left = [{id: x currency: USD amount_minor: 0} {id: x currency: USD amount_minor: 0}]
@@ -29,4 +30,20 @@ def main [] {
     assert equal $wide.optimum_count 1
     assert equal ($wide.forced_pairs | length) 40
     assert (try { solve-graph (candidate-graph $separate $separate false exact 0 40) 79 | ignore; false } catch { true })
+
+    let x = {id: x currency: USD amount_minor: 0 source: {stable: "a" memo: ""}}
+    let y = {id: x currency: USD amount_minor: 3 source: {stable: "b" memo: ""}}
+    let r = {id: x currency: USD amount_minor: 0 source: {stable: "x" memo: ""}}
+    let s = {id: x currency: USD amount_minor: 3 source: {stable: "y" memo: ""}}
+    let bridge = {id: x currency: USD amount_minor: 1 source: {stable: "bridge" memo: ""}}
+    let first = (solve-graph (candidate-graph [$x $y] [$r $s] true exact 2 20) 200)
+    let second = (solve-graph (candidate-graph [$x $y $bridge] [$r $s] true exact 2 20) 200)
+    let explained = (assignment-change $first $second stable stable)
+    assert equal ($explained.affected_keys | length) 5
+    assert equal ($explained.before_affected_components | length) 2
+    assert equal ($explained.after_affected_components | length) 1
+    let reordered = (solve-graph (candidate-graph [$y $x] [$s $r] true exact 2 20) 200)
+    let unchanged = (assignment-change $first $reordered stable stable)
+    assert equal $unchanged.affected_keys []
+    assert equal $unchanged.before_untouched_component_count 2
 }
