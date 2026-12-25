@@ -538,3 +538,17 @@ runtime and exact result. The standard test independently constructs the
 entire expected result and checks both source and relocated executions.
 Do not extrapolate this workload to dense connected components or treat
 different runner timings as controlled speedup evidence.
+
+
+### Coverage across all optimal assignments
+
+`siftmark assignment-coverage LEFT RIGHT` returns a separate
+`siftmark-assignment-coverage-v1` envelope with the unchanged assignment result
+and its native serialization digest. For each input side, positions are split
+into guaranteed (covered in every optimum), possible-not-guaranteed (covered in
+some but not all), and never (covered in no optimum, including isolated rows).
+A guaranteed row does not imply a forced pair: one row and two equal candidates
+can give a guaranteed left row with no forced edge. The same explicit
+candidate and state bounds apply; no partial certainty is returned on failure.
+The operation also supports its own exact replay receipt. This is diagnostic
+evidence, not settlement authorization.

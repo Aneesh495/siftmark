@@ -1,6 +1,6 @@
 use std/assert
 use ../modules/candidates.nu candidate-graph
-use ../modules/assignment.nu [solve-graph solve-general-graph]
+use ../modules/assignment.nu [solve-graph solve-general-graph solve-coverage]
 use ../modules/change.nu assignment-change
 
 def main [] {
@@ -62,5 +62,17 @@ def main [] {
     assert (try { solve-graph $shuffled 3 | ignore; false } catch { true })
     assert (try { solve-general-graph $shuffled 3 | ignore; false } catch { true })
     assert equal ((solve-graph $graph 100) | to json --raw) ((solve-general-graph $graph 100) | to json --raw)
+
+    let one = [{id: tie currency: USD amount_minor: 0}]
+    let two = [$one.0 $one.0]
+    let tie_graph = (candidate-graph $one $two false exact 0 10)
+    let cov = (solve-coverage $tie_graph 3)
+    assert equal $cov.assignment.forced_pairs []
+    assert equal $cov.left {guaranteed: [0] possible_not_guaranteed: [] never: []}
+    assert equal $cov.right {guaranteed: [] possible_not_guaranteed: [0 1] never: []}
+    assert equal ($cov.assignment | to json --raw) ((solve-graph $tie_graph 3) | to json --raw)
+    assert equal ((solve-coverage $shuffled 4).left) {guaranteed: [0 1] possible_not_guaranteed: [] never: [2]}
+    assert equal ((solve-coverage $shuffled 4).right) {guaranteed: [0 1] possible_not_guaranteed: [] never: [2]}
+    assert (try { solve-coverage $shuffled 3 | ignore; false } catch { true })
 
 }
