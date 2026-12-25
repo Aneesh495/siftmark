@@ -156,27 +156,73 @@ def candidate-command [left: path, right: path, schema: any, identifier: string,
 }
 
 
-def "main candidates" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int] {
-    let result = try {
-        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
-        candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule
-    } catch {|error|
-        print --stderr $error.msg
-        exit 2
+# The native operation is the authority; receipts bind its exact output,
+# explicit rule/caps, captured source bytes, runtime and relevant implementation.
+# Do not parse a supplied receipt to choose inputs, rules or an operation.
+def graph-fingerprints [operation: string]: nothing -> record {
+    let files = ["siftmark.nu" "modules/core.nu" "modules/ingest.nu" "modules/candidates.nu"]
+    let paths = if $operation == "assignment" { $files | append "modules/assignment.nu" } else { $files }
+    $paths | reduce -f {} {|relative, acc|
+        let source = ([$ROOT $relative] | path join)
+        $acc | insert $relative (raw-text $source "implementation" | hash sha256)
     }
-    $result | to json --raw
 }
 
-def "main assignment" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int] {
-    let result = try {
+def graph-operation [operation: string, left: path, right: path, schema: any, identifier: string, max_gap: int, pair_cap: int, state_cap: int, time_rule: any, receipt: bool, verify_receipt: any, expected_sha256: any]: nothing -> string {
+    if $receipt and $verify_receipt != null {
+        error make {msg: "receipt and verify-receipt are mutually exclusive"}
+    }
+    if $expected_sha256 != null {
+        if $verify_receipt == null or not ($expected_sha256 =~ '^[0-9a-f]{64}$') {
+            error make {msg: "expected-sha256 requires verify-receipt and 64 lowercase hex digits"}
+        }
+    }
+    let bind = ($receipt or $verify_receipt != null)
+    let before = if $bind { graph-fingerprints $operation } else { {} }
+    let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule)
+    let result = if $operation == "assignment" { solve-graph $graph $state_cap } else { $graph }
+    if not $bind { return ($result | to json --raw) }
+    if (graph-fingerprints $operation) != $before {
+        error make {msg: "implementation changed during graph operation"}
+    }
+    let payload = {
+        format: (if $operation == "assignment" { "siftmark-assignment-receipt-v1" } else { "siftmark-candidate-graph-receipt-v1" })
+        operation: $operation
+        runtime: (version | get version)
+        implementation: $before
+        result: $result
+    }
+    let sha = ($payload | to json --raw | hash sha256)
+    let sealed = ($payload | insert receipt_sha256 $sha | to json --raw)
+    if $verify_receipt == null { return $sealed }
+    let supplied = (raw-text $verify_receipt "graph receipt")
+    if $expected_sha256 != null and $expected_sha256 != $sha {
+        error make {msg: "graph receipt differs from independently supplied digest"}
+    }
+    if $supplied != $sealed and $supplied != ($sealed + "\n") {
+        error make {msg: "graph receipt differs from exact native replay"}
+    }
+    {verified: true, operation: $operation, receipt_sha256: $sha} | to json --raw
+}
+
+def "main candidates" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --receipt, --verify-receipt: path, --expected-sha256: string] {
+    try {
         let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
-        let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule)
-        solve-graph $graph $state_cap
+        graph-operation "candidates" $left $right $schema $identifier $max_gap $pair_cap 0 $time_rule $receipt $verify_receipt $expected_sha256
     } catch {|error|
         print --stderr $error.msg
         exit 2
     }
-    $result | to json --raw
+}
+
+def "main assignment" [left: path, right: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --receipt, --verify-receipt: path, --expected-sha256: string] {
+    try {
+        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
+        graph-operation "assignment" $left $right $schema $identifier $max_gap $pair_cap $state_cap $time_rule $receipt $verify_receipt $expected_sha256
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
 }
 
 # Compare two fully replayed snapshots using the exact currency-qualified key.
