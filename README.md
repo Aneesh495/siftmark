@@ -414,3 +414,20 @@ match or issuing a financial instruction. `--pair-cap` (default 100000,
 maximum 500000) limits examined pairs across eligible key buckets; exceeding
 the cap fails without returning a partial graph. The original strict and
 grouped reconciliation commands are unchanged.
+
+
+### Exact bounded assignment witness
+
+`siftmark assignment LEFT RIGHT --identifier exact --max-gap 0` enumerates
+injective candidate matchings under a declared work cap. It maximizes the
+number of paired records, then minimizes the sum of their integer gaps.
+The total is encoded as exact base-one-billion limbs, preserving sums above
+the signed-64 input range. The output provides two different witnesses if
+the optimum is ambiguous, the count of all optimal matchings, their union
+of possible pairs, and the intersection of forced pairs. It is diagnostic
+only: no matching is approved, no source rows are changed, no funds moved.
+The bounded oracle currently permits 24 active vertices per side and a
+state-attempt cap of 1–250000 (default 100000). It fails closed on excess
+rather than reporting a partially explored optimum. Large disjoint
+components will be addressed separately; no arbitrary-scale optimizer
+claim is made.
