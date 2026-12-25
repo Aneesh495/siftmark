@@ -283,9 +283,25 @@ def "main assignment-compare" [left: path, right: path, baseline: path, candidat
     }
 }
 
+# Seal the native graph evaluator AND the change-specific evidence algorithm.
+def change-fingerprints []: nothing -> record {
+    let path = ([$ROOT "modules/change.nu"] | path join)
+    graph-fingerprints "assignment" | insert "modules/change.nu" (raw-text $path "change implementation" | hash sha256)
+}
+
 # Analyze distinct captures only after both are replayed against explicit inputs.
-def "main assignment-change" [previous_left: path, previous_right: path, previous_receipt: path, current_left: path, current_right: path, current_receipt: path, --schema: path, --left-key: string, --right-key: string, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --previous-sha256: string, --current-sha256: string] {
+def "main assignment-change" [previous_left: path, previous_right: path, previous_receipt: path, current_left: path, current_right: path, current_receipt: path, --schema: path, --left-key: string, --right-key: string, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --previous-sha256: string, --current-sha256: string, --receipt, --verify-receipt: path, --expected-sha256: string] {
     try {
+        if $receipt and $verify_receipt != null {
+            error make {msg: "receipt and verify-receipt are mutually exclusive"}
+        }
+        if $expected_sha256 != null {
+            if $verify_receipt == null or not ($expected_sha256 =~ '^[0-9a-f]{64}$') {
+                error make {msg: "expected-sha256 requires verify-receipt and 64 lowercase hex digits"}
+            }
+        }
+        let bind = ($receipt or $verify_receipt != null)
+        let implementation = if $bind { change-fingerprints } else { {} }
         if $schema == null or $left_key == null or $right_key == null {
             error make {msg: "assignment-change requires schema and both declared stable keys"}
         }
@@ -301,7 +317,7 @@ def "main assignment-change" [previous_left: path, previous_right: path, previou
             error make {msg: "stable identity fields must be declared mapped extras"}
         }
         let evidence = (assignment-change $before.result $after.result $left_key $right_key)
-        {
+        let report = {
             format: "siftmark-assignment-change-v1"
             previous: (assignment-snapshot $before)
             current: (assignment-snapshot $after)
@@ -309,7 +325,29 @@ def "main assignment-change" [previous_left: path, previous_right: path, previou
             previous_sources: $before.result.graph.sources
             current_sources: $after.result.graph.sources
             evidence: $evidence
-        } | to json --raw
+        }
+        if not $bind {
+            $report | to json --raw
+        } else {
+            if (change-fingerprints) != $implementation {
+                error make {msg: "change implementation changed during analysis"}
+            }
+            let payload = ($report | update format "siftmark-assignment-change-receipt-v1" | insert runtime (version | get version) | insert implementation $implementation)
+            let digest = ($payload | to json --raw | hash sha256)
+            let encoded = ($payload | insert receipt_sha256 $digest | to json --raw)
+            if $verify_receipt == null {
+                $encoded
+            } else {
+                let supplied = (raw-text $verify_receipt "change receipt")
+                if $expected_sha256 != null and $expected_sha256 != $digest {
+                    error make {msg: "change receipt differs from independently supplied digest"}
+                }
+                if $supplied != $encoded and $supplied != ($encoded + "\n") {
+                    error make {msg: "change receipt differs from exact native replay"}
+                }
+                {verified: true, operation: "assignment-change", receipt_sha256: $digest} | to json --raw
+            }
+        }
     } catch {|error|
         print --stderr $error.msg
         exit 2
