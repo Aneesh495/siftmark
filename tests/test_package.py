@@ -36,6 +36,8 @@ class PackageTests(unittest.TestCase):
                 self.assertIn("siftmark/tests/native-summary.nu", names)
                 self.assertIn("siftmark/tests/native-ingest-policy.nu", names)
                 self.assertIn("siftmark/modules/summary.nu", names)
+                self.assertIn("siftmark/modules/candidates.nu", names)
+                self.assertIn("siftmark/tests/native-candidates.nu", names)
                 self.assertTrue(all(n.startswith("siftmark/") and "/.build/" not in n
                                     and "/.git/" not in n for n in names))
                 self.assertTrue(all(m.isfile() and m.uid == m.gid == m.mtime == 0 for m in tf.getmembers()))
@@ -112,6 +114,14 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(page["batch_sha256"], batch_data["batch_sha256"])
             self.assertTrue(page["entries"])
             self.assertTrue(all(x["job_id"] in {j["id"] for j in batch_data["jobs"]} for x in page["entries"]))
+            graph = self.run_cli(link, root, "candidates", a, b, "--max-gap", 1)
+            self.assertEqual(graph.returncode, 0, graph.stderr)
+            self.assertEqual(json.loads(graph.stdout)["format"], "siftmark-candidate-graph-v1")
+            original_graph = subprocess.run([str(NU), "--no-config-file", str(ROOT / "siftmark.nu"),
+                                             "candidates", str(a), str(b), "--max-gap", "1"],
+                                            cwd=root, capture_output=True, text=True, timeout=15)
+            self.assertEqual(original_graph.returncode, 0, original_graph.stderr)
+            self.assertEqual(graph.stdout, original_graph.stdout)
             denial = self.run_cli(link, root, a, b, "--policy", fixtures / "policy-review.json", "--receipt")
             self.assertEqual(denial.returncode, 3, denial.stderr)
             self.assertFalse(json.loads(denial.stdout)["policy"]["passed"])

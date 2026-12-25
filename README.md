@@ -398,3 +398,19 @@ The verified batch summary also reports currency-specific group counts,
 original left/right row counts and status counts across all jobs. It does
 not combine amounts across currencies, and identical keys in different
 jobs remain separate evidence. An empty batch has an empty currency list.
+
+
+### Candidate discovery (opt-in)
+
+`siftmark candidates LEFT RIGHT --identifier exact --max-gap 0` builds a
+review-only bipartite graph with original row positions and individual
+integer amount gaps. Use `--identifier any` only when the declared comparison
+should consider nonidentical identifiers within the same currency. The
+nonnegative `--max-gap` is in minor units. A gap outside signed-64 range
+cannot fit any supported tolerance and is not an edge. The graph retains
+every original vertex, including isolated rows and mapped source fields.
+It binds the captured source bytes and explicit rule without choosing a
+match or issuing a financial instruction. `--pair-cap` (default 100000,
+maximum 500000) limits examined pairs across eligible key buckets; exceeding
+the cap fails without returning a partial graph. The original strict and
+grouped reconciliation commands are unchanged.
