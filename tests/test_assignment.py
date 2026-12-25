@@ -31,14 +31,14 @@ def pairs(edges):
 
 
 class AssignmentTests(unittest.TestCase):
-    def run_assignment(self, left, right, *flags):
+    def run_assignment(self, left, right, *flags, timeout=30):
         with tempfile.TemporaryDirectory() as tmp:
             a,b = (Path(tmp)/n for n in ["left.json","right.json"])
             a.write_text(json.dumps(left))
             b.write_text(json.dumps(right))
             return subprocess.run([NU, "--no-config-file", str(ROOT/"siftmark.nu"),
                                    "assignment", str(a), str(b), *flags],
-                                  cwd=ROOT, capture_output=True, text=True, timeout=30)
+                                  cwd=ROOT, capture_output=True, text=True, timeout=timeout)
 
     def check(self, left, right, mode, gap):
         result = self.run_assignment(left, right, "--identifier", mode, "--max-gap", str(gap))
@@ -139,3 +139,23 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(data["component_count"], 1)
         self.assertEqual(data["components"][0]["left_positions"],[0,1,2,3])
         self.assertEqual(data["components"][0]["right_positions"],[0,1,2,3])
+
+    def test_ten_thousand_sparse_components_remain_exact(self):
+        import time
+        n=10000
+        left=[row(f"sparse-{i}",i) for i in range(n)]
+        right=[row(f"sparse-{i}",i+1) for i in range(n)]
+        start=time.perf_counter()
+        result=self.run_assignment(left,right,"--max-gap","1","--pair-cap",str(n),
+                                   "--state-cap",str(2*n),timeout=90)
+        elapsed=time.perf_counter()-start
+        self.assertEqual(result.returncode,0,result.stderr)
+        data=json.loads(result.stdout)
+        self.assertEqual(data["component_count"],n)
+        self.assertEqual(data["examined_attempts"],2*n)
+        self.assertEqual(data["objective"],dict(cardinality=n,total_gap_billions=0,total_gap_minor_remainder=n))
+        self.assertEqual(data["optimum_count"],1)
+        self.assertEqual(pairs(data["witness"]),frozenset((i,i) for i in range(n)))
+        self.assertEqual(pairs(data["forced_pairs"]),pairs(data["witness"]))
+        self.assertEqual(data["graph"]["examined_pairs"],n)
+        print(f"Native sparse assignment acceptance: {n} components in {elapsed:.3f}s")
