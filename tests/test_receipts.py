@@ -215,3 +215,40 @@ class ReceiptTests(unittest.TestCase):
                 rec.unlink();os.mkfifo(rec)
                 bad=self.assert_rejected("assignment",a,b,"--verify-receipt",rec)
                 self.assertIn("regular file",bad.stderr)
+
+    def test_assignment_scenario_comparison_replays_both_rules_and_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            d=Path(temp)
+            a,b,base,candidate=(d/name for name in ("a","b","baseline","candidate"))
+            a.write_bytes(encode([{"id":"x","currency":"USD","amount_minor":v} for v in (0,0)]))
+            b.write_bytes(encode([{"id":"x","currency":"USD","amount_minor":v} for v in (0,2)]))
+            for gap,path in ((0,base),(2,candidate)):
+                result=self.run_cli("assignment",a,b,"--max-gap",gap,"--receipt")
+                self.assertEqual(result.returncode,0,result.stderr)
+                path.write_text(result.stdout)
+            before=json.loads(base.read_text());after=json.loads(candidate.read_text())
+            args=["assignment-compare",a,b,base,candidate,"--baseline-max-gap",0,"--candidate-max-gap",2,
+                  "--baseline-sha256",before["receipt_sha256"],"--candidate-sha256",after["receipt_sha256"]]
+            result=self.run_cli(*args)
+            self.assertEqual(result.returncode,0,result.stderr)
+            data=json.loads(result.stdout)
+            self.assertEqual(data["format"],"siftmark-assignment-scenario-v1")
+            self.assertEqual(data["baseline"]["receipt_sha256"],before["receipt_sha256"])
+            self.assertEqual(data["candidate"]["receipt_sha256"],after["receipt_sha256"])
+            self.assertEqual(data["baseline"]["objective"]["cardinality"],1)
+            self.assertEqual(data["candidate"]["objective"]["cardinality"],2)
+            self.assertEqual(data["candidate"]["optimum_count"],2)
+            self.assertEqual(data["baseline"]["optimum_count"],2)
+            self.assertEqual(len(data["edge_changes"]["added"]),2)
+            self.assertEqual(data["edge_changes"]["removed"],[])
+            self.assertEqual(len(data["possible_changes"]["added"]),2)
+            self.assertEqual(data["forced_changes"]["added"],[])
+            self.assertEqual(result.stdout,self.run_cli(*args,cwd=d).stdout)
+            self.assert_rejected(*args,"--state-cap",99)
+            forged=after.copy();forged["operation"]="candidates"
+            candidate.write_bytes(encode(forged))
+            self.assert_rejected(*args)
+            candidate.write_bytes(encode(after)+b"\n")
+            self.assertEqual(self.run_cli(*args).returncode,0)
+            a.write_bytes(a.read_bytes()+b" ")
+            self.assert_rejected(*args)
