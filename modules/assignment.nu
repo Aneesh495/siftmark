@@ -136,7 +136,7 @@ def sorted-pairs [pairs: list]: nothing -> list {
 # and a Cartesian product of their optimum sets. One global work cap still
 # covers all candidate attempts. The count factors are exact even when their
 # product cannot be encoded as a machine integer.
-export def solve-graph [graph: record, state_cap: int]: nothing -> record {
+export def solve-general-graph [graph: record, state_cap: int]: nothing -> record {
     if $state_cap < 1 or $state_cap > 250000 {
         error make {msg: "assignment state cap must be 1..250000"}
     }
@@ -206,6 +206,69 @@ export def solve-graph [graph: record, state_cap: int]: nothing -> record {
         alternative_witness: (if $changed { sorted-pairs $alternative } else { null })
         forced_pairs: (sorted-pairs $forced)
         possible_pairs: (sorted-pairs $possible)
+        graph: $graph
+    }
+}
+
+
+# A disjoint graph has exactly one candidate at each active endpoint. The
+# cardinality-first optimum takes them all; no search or tie exists. Charge
+# the same two logical attempts per edge as the general enumerator, preserve
+# every evidence field, and retain the original graph (including isolates).
+# This specialization is intentionally restricted to globally disjoint edges.
+export def solve-graph [graph: record, state_cap: int]: nothing -> record {
+    if $state_cap < 1 or $state_cap > 250000 {
+        error make {msg: "assignment state cap must be 1..250000"}
+    }
+    let edges = $graph.edges
+    let count = ($edges | length)
+    if $count == 0 {
+        return (solve-general-graph $graph $state_cap)
+    }
+    let left_count = ($edges | get left_position | uniq | length)
+    let right_count = ($edges | get right_position | uniq | length)
+    if $left_count != $count or $right_count != $count {
+        return (solve-general-graph $graph $state_cap)
+    }
+    let attempts = (2 * $count)
+    if $attempts > $state_cap {
+        error make {msg: "assignment state cap exceeded before search completed"}
+    }
+    let pairs = (sorted-pairs $edges)
+    let base = 1000000000
+    let evidence = ($pairs | enumerate | each {|entry|
+        let edge = $entry.item
+        {
+            component_id: $entry.index
+            left_positions: [$edge.left_position]
+            right_positions: [$edge.right_position]
+            examined_attempts: 2
+            objective: {
+                cardinality: 1
+                total_gap_billions: ($edge.amount_gap_minor // $base)
+                total_gap_minor_remainder: ($edge.amount_gap_minor mod $base)
+            }
+            optimum_count: 1
+        }
+    })
+    # At most 125,000 successful one-edge components under the global cap;
+    # both limb sums are bounded below the signed-64 range.
+    let hi = ($evidence | each {|component| $component.objective.total_gap_billions} | math sum)
+    let lo = ($evidence | each {|component| $component.objective.total_gap_minor_remainder} | math sum)
+    {
+        format: "siftmark-assignment-v1"
+        state_cap: $state_cap
+        examined_attempts: $attempts
+        objective: {cardinality: $count, total_gap_billions: ($hi + ($lo // $base)), total_gap_minor_remainder: ($lo mod $base)}
+        optimum_count: 1
+        optimum_count_factors: []
+        unique: true
+        component_count: $count
+        components: $evidence
+        witness: $pairs
+        alternative_witness: null
+        forced_pairs: $pairs
+        possible_pairs: $pairs
         graph: $graph
     }
 }

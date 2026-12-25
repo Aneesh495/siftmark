@@ -162,9 +162,9 @@ class AssignmentTests(unittest.TestCase):
 
     def test_native_profile_stages_and_complete_controlled_output(self):
         import hashlib
-        for n, repeat in ((7, 2), (1000, 1), (2000, 1)):
+        for n, repeat in ((7, 2), (1000, 2), (2000, 2), (5000, 1)):
             command = [NU, "--no-config-file", str(ROOT/"scripts/profile_assignment.nu"),
-                       str(n), "--repetitions", str(repeat)]
+                       str(n), "--repetitions", str(repeat), "--compare-reference"]
             run = subprocess.run(command, capture_output=True, text=True, timeout=90)
             self.assertEqual(run.returncode, 0, run.stderr)
             profile = json.loads(run.stdout)
@@ -205,11 +205,12 @@ class AssignmentTests(unittest.TestCase):
                             for r in rows] for rows in (left,right)]
             self.assertEqual(profile["input_sha256"], digest(input_value))
             for m in profile["measurements"]:
-                for name in ("graph_ns", "solve_ns", "serialization_ns"):
+                for name in ("graph_ns", "solve_ns", "serialization_ns", "reference_solve_ns"):
                     self.assertIsInstance(m[name], int)
                     self.assertGreaterEqual(m[name], 0)
                 self.assertEqual(m["graph_sha256"], digest(graph))
                 self.assertEqual(m["result_sha256"], digest(data))
+                self.assertEqual(m["reference_result_sha256"], digest(data))
             for file, sha in profile["implementation"].items():
                 self.assertEqual(hashlib.sha256((ROOT/file).read_bytes()).hexdigest(), sha)
             self.assertEqual(set(profile["implementation"]), {
