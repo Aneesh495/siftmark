@@ -273,3 +273,114 @@ class AssignmentTests(unittest.TestCase):
                                       capture_output=True, text=True, timeout=15)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertEqual(rejected.stdout.strip(), "")
+
+
+    def test_assignment_review_currency_policy_and_exact_replay(self):
+        import hashlib
+        def limits(**kw):
+            base = dict(max_ambiguous_components=20,max_optional_left=20,
+                        max_optional_right=20,max_unmatched_left=20,
+                        max_unmatched_right=20,max_total_gap_minor=MAX)
+            return {**base,**kw}
+        def policy(currencies):
+            return dict(version=1,assignment_budgets=currencies)
+        a=[row("tie",0,"USD"),row("eur",0,"EUR"),row("isolated",0,"GBP")]
+        b=[row("tie",0,"USD"),row("tie",0,"USD"),row("eur",MAX,"EUR")]
+        rules=policy({x:limits() for x in ["USD","EUR","GBP","JPY"]})
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for name,data in [("a.json",a),("b.json",b),("policy.json",rules)]:
+                (root/name).write_text(json.dumps(data))
+            flags=[str(root/"a.json"),str(root/"b.json"),"--max-gap",str(MAX),"--policy",str(root/"policy.json")]
+            def run(*extra,op="assignment-review"):
+                args=flags if op=="assignment-review" else flags[:-2]
+                return subprocess.run([NU,"--no-config-file",str(ROOT/"siftmark.nu"),op,*args,*extra],
+                                      cwd=ROOT,capture_output=True,text=True,timeout=30)
+            ok=run()
+            self.assertEqual(ok.returncode,0,ok.stderr)
+            data=json.loads(ok.stdout)
+            by={x["currency"]:x for x in data["decision"]["currencies"]}
+            self.assertEqual(data["decision"]["unused_configured_currencies"],["JPY"])
+            self.assertEqual(by["USD"]["left"],dict(count=1,guaranteed=1,optional=0,never=0,unmatched=0))
+            self.assertEqual(by["USD"]["right"],dict(count=2,guaranteed=0,optional=2,never=0,unmatched=1))
+            self.assertEqual(by["USD"]["ambiguous_components"],1)
+            self.assertEqual(by["GBP"]["left"]["never"],1)
+            self.assertEqual(by["EUR"]["total_gap_billions"]*10**9+by["EUR"]["total_gap_minor_remainder"],MAX)
+            self.assertEqual(data["policy_source"]["sha256"],hashlib.sha256((root/"policy.json").read_bytes()).hexdigest())
+            accepted=run("--receipt")
+            self.assertEqual(accepted.returncode,0,accepted.stderr)
+            receipt=root/"receipt.json"
+            receipt.write_text(accepted.stdout)
+            sealed=json.loads(accepted.stdout)
+            replay=run("--verify-receipt",str(receipt),"--expected-sha256",sealed["receipt_sha256"])
+            self.assertEqual(replay.returncode,0,replay.stderr)
+            self.assertTrue(json.loads(replay.stdout)["policy_passed"])
+            self.assertEqual(run("--verify-receipt",str(receipt),op="assignment-coverage").returncode,2)
+            # Changing the exact captured policy text invalidates a receipt,
+            # even when the normalized budget values would be identical.
+            (root/"policy.json").write_text(json.dumps(rules,indent=2))
+            self.assertEqual(run("--verify-receipt",str(receipt)).returncode,2)
+            strict=policy({"USD":limits(max_optional_right=1),"EUR":limits(max_total_gap_minor=MAX-1)})
+            (root/"policy.json").write_text(json.dumps(strict))
+            denied=run("--receipt")
+            self.assertEqual(denied.returncode,3,denied.stderr)
+            result=json.loads(denied.stdout)
+            codes={(v["currency"],v["code"]) for v in result["result"]["decision"]["violations"]}
+            self.assertEqual(codes,{("USD","count-budget"),("EUR","gap-budget"),("GBP","unconfigured-currency")})
+            receipt.write_text(denied.stdout)
+            replay=run("--verify-receipt",str(receipt))
+            self.assertEqual(replay.returncode,3,replay.stderr)
+            self.assertFalse(json.loads(replay.stdout)["policy_passed"])
+            altered=json.loads(denied.stdout);altered["result"]["decision"]["passed"]=True
+            receipt.write_text(json.dumps(altered))
+            self.assertEqual(run("--verify-receipt",str(receipt)).returncode,2)
+            # Two maximum signed gaps within one currency exceed even the
+            # largest valid budget. Separate currencies do not net or combine.
+            for name,data in [("a.json",[row("a",0),row("b",0)]),("b.json",[row("a",MAX),row("b",MAX)]),
+                              ("policy.json",policy({"USD":limits()}))]:
+                (root/name).write_text(json.dumps(data))
+            over=run()
+            self.assertEqual(over.returncode,3,over.stderr)
+            gap=json.loads(over.stdout)["decision"]["currencies"][0]
+            self.assertEqual(gap["total_gap_billions"]*10**9+gap["total_gap_minor_remainder"],2*MAX)
+            self.assertEqual(gap["violations"][0]["code"],"gap-budget")
+            invalid=[policy({"USD":limits(max_optional_right=-1)}),policy({"USD":limits(max_optional_right=1.5)}),
+                     policy({"USD":dict(max_optional_right=1)}),policy({"usd":limits()})]
+            for bad in invalid:
+                (root/"policy.json").write_text(json.dumps(bad))
+                self.assertEqual(run().returncode,2)
+            raw=json.dumps(policy({"USD":limits()}))
+            (root/"policy.json").write_text(raw.replace('"version": 1','"version": 1, "version": 1'))
+            self.assertEqual(run().returncode,2)
+
+    def test_assignment_review_currency_counts_against_exhaustive_optima(self):
+        rng=random.Random(2150)
+        lim=dict(max_ambiguous_components=20,max_optional_left=20,max_optional_right=20,
+                 max_unmatched_left=20,max_unmatched_right=20,max_total_gap_minor=MAX)
+        for _ in range(25):
+            a,b=[[row(rng.choice(["x","y"]),rng.randrange(4),rng.choice(["USD","EUR"]))
+                 for _ in range(rng.randrange(5))] for _ in range(2)]
+            gap=rng.randrange(4)
+            _,solutions=all_optima(a,b,"exact",gap)
+            with tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)
+                for name,value in [("a",a),("b",b),("p",dict(version=1,assignment_budgets={"USD":lim,"EUR":lim}))]:
+                    (path/name).write_text(json.dumps(value))
+                r=subprocess.run([NU,"--no-config-file",str(ROOT/"siftmark.nu"),"assignment-review",
+                    str(path/"a"),str(path/"b"),"--max-gap",str(gap),"--policy",str(path/"p")],
+                    capture_output=True,text=True,timeout=30)
+                self.assertEqual(r.returncode,0,r.stderr)
+                report=json.loads(r.stdout)["decision"]
+                for item in report["currencies"]:
+                    currency=item["currency"]
+                    currency_edges=[[e for e in opt if e["currency"]==currency] for opt in solutions]
+                    self.assertEqual({len(x) for x in currency_edges},{item["matched_cardinality"]})
+                    gap_sum=item["total_gap_billions"]*10**9+item["total_gap_minor_remainder"]
+                    self.assertEqual({sum(e["amount_gap_minor"] for e in x) for x in currency_edges},{gap_sum})
+                    for side,rows in [("left",a),("right",b)]:
+                        positions={i for i,row_ in enumerate(rows) if row_["currency"]==currency}
+                        sets=[{e[side+"_position"] for e in opt} for opt in currency_edges]
+                        every=set.intersection(*sets);some=set.union(*sets)
+                        self.assertEqual(item[side],dict(count=len(positions),guaranteed=len(every),
+                            optional=len(some-every),never=len(positions-some),
+                            unmatched=len(positions)-item["matched_cardinality"]))
