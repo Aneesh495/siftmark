@@ -83,3 +83,59 @@ class AssignmentTests(unittest.TestCase):
         result = self.run_assignment([row("x",0)]*25,[row("x",0)])
         self.assertEqual(result.returncode,2,result.stderr)
         self.assertIn("24 active",result.stderr)
+
+    def test_disconnected_graph_uses_one_budget_and_keeps_isolation(self):
+        n = 1000
+        left = [row(f"wide-{i}", i) for i in range(n)] + [row("left-only", 0)]
+        right = [row(f"wide-{i}", i+1) for i in range(n)] + [row("right-only", 0)]
+        result = self.run_assignment(left, right, "--max-gap", "1", "--state-cap", str(2*n))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["component_count"], n)
+        self.assertEqual(data["examined_attempts"], 2*n)
+        self.assertEqual(data["objective"], dict(cardinality=n,total_gap_billions=0,total_gap_minor_remainder=n))
+        self.assertEqual(data["optimum_count"], 1)
+        self.assertTrue(data["unique"])
+        self.assertEqual(data["optimum_count_factors"], [])
+        self.assertEqual(data["graph"]["isolated_left"], [n])
+        self.assertEqual(data["graph"]["isolated_right"], [n])
+        self.assertEqual(pairs(data["forced_pairs"]), frozenset((i,i) for i in range(n)))
+        self.assertEqual(pairs(data["witness"]), pairs(data["possible_pairs"]))
+        rejected = self.run_assignment(left, right, "--max-gap", "1", "--state-cap", str(2*n-1))
+        self.assertEqual(rejected.returncode, 2, rejected.stderr)
+        self.assertIn("state cap", rejected.stderr)
+        self.assertEqual(rejected.stdout.strip(), "")
+
+    def test_global_ambiguity_is_exact_product_not_float_or_overflow(self):
+        n = 80
+        left = right = [row(f"tie-{i}", 0) for i in range(n) for _ in range(2)]
+        result = self.run_assignment(left,right)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        evidence = json.loads(result.stdout)
+        self.assertEqual(evidence["component_count"], n)
+        self.assertFalse(evidence["unique"])
+        self.assertIsNone(evidence["optimum_count"])
+        self.assertEqual(evidence["optimum_count_factors"], [2]*n)
+        self.assertEqual(__import__("math").prod(evidence["optimum_count_factors"]), 2**n)
+        self.assertEqual(evidence["objective"]["cardinality"], 2*n)
+        self.assertEqual(evidence["forced_pairs"], [])
+        self.assertEqual(len(evidence["possible_pairs"]), 4*n)
+        witness = pairs(evidence["witness"])
+        alternate = pairs(evidence["alternative_witness"])
+        self.assertEqual(len(witness), 2*n)
+        self.assertEqual(len(alternate), 2*n)
+        self.assertEqual(len(witness ^ alternate), 4)
+        self.assertEqual(len({j for _,j in witness}),2*n)
+        self.assertEqual(len({j for _,j in alternate}),2*n)
+        self.assertEqual(result.stdout,self.run_assignment(left,right).stdout)
+
+    def test_connected_path_is_not_split_by_edge_order_or_source_bucket(self):
+        left = [row(str(i), i*2) for i in range(4)]
+        right = [row(str(i), i*2+1) for i in range(4)]
+        self.check(left,right,"any",1)
+        result = self.run_assignment(left,right,"--identifier","any","--max-gap","1")
+        self.assertEqual(result.returncode,0,result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["component_count"], 1)
+        self.assertEqual(data["components"][0]["left_positions"],[0,1,2,3])
+        self.assertEqual(data["components"][0]["right_positions"],[0,1,2,3])

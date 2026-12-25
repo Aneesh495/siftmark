@@ -13,11 +13,7 @@ def add-gap [state: record, gap: int]: nothing -> record {
 # Enumerate only injective partial matchings, with an explicit work budget.
 # All optimal ties are retained within that budget; guessing a winner or
 # truncating the frontier would misrepresent the ambiguity.
-export def solve-graph [graph: record, state_cap: int]: nothing -> record {
-    if $state_cap < 1 or $state_cap > 250000 {
-        error make {msg: "assignment state cap must be 1..250000"}
-    }
-    let edges = $graph.edges
+def solve-component [edges: list, state_cap: int]: nothing -> record {
     let left_keys = if ($edges | is-empty) { [] } else { $edges | get left_position | uniq | sort }
     let right_keys = if ($edges | is-empty) { [] } else { $edges | get right_position | uniq | sort }
     if ($left_keys | length) > 24 or ($right_keys | length) > 24 {
@@ -72,6 +68,144 @@ export def solve-graph [graph: record, state_cap: int]: nothing -> record {
         alternative_witness: $alternative
         forced_pairs: $forced
         possible_pairs: (if ($possible | is-empty) { [] } else { $possible | sort-by left_position right_position })
+    }
+}
+
+# Index each endpoint once; traverse only incident edges. Each component
+# is independently bounded, and every left vertex is discovered once.
+def components [edges: list]: nothing -> list {
+    if ($edges | is-empty) { return [] }
+    let left_index = ($edges | group-by {|edge| $"l($edge.left_position)"})
+    let right_index = ($edges | group-by {|edge| $"r($edge.right_position)"})
+    let left_keys = ($edges | get left_position | uniq | sort)
+    mut seen_left = {}
+    mut seen_right = {}
+    mut result = []
+    for seed in $left_keys {
+        let sk = $"l($seed)"
+        let visited = (try { $seen_left | get $sk } catch { false })
+        if not $visited {
+            $seen_left = ($seen_left | insert $sk true)
+            mut pending = [$seed]
+            mut cursor = 0
+            mut rights = []
+            mut present = []
+            while $cursor < ($pending | length) {
+                let left = ($pending | get $cursor)
+                $cursor += 1
+                let incident = ($left_index | get $"l($left)")
+                $present = ($present | append $incident)
+                for edge in $incident {
+                    let rk = $"r($edge.right_position)"
+                    let right_seen = (try { $seen_right | get $rk } catch { false })
+                    if not $right_seen {
+                        $seen_right = ($seen_right | insert $rk true)
+                        $rights = ($rights | append $edge.right_position)
+                        if ($rights | length) > 24 {
+                            error make {msg: "assignment bound is 24 active vertices per side in each connected component"}
+                        }
+                        for neighbor in ($right_index | get $rk) {
+                            let lk = $"l($neighbor.left_position)"
+                            let left_seen = (try { $seen_left | get $lk } catch { false })
+                            if not $left_seen {
+                                $seen_left = ($seen_left | insert $lk true)
+                                $pending = ($pending | append $neighbor.left_position)
+                                if ($pending | length) > 24 {
+                                    error make {msg: "assignment bound is 24 active vertices per side in each connected component"}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            $result = ($result | append {
+                left_positions: ($pending | sort)
+                right_positions: ($rights | sort)
+                edges: ($present | sort-by left_position right_position)
+            })
+        }
+    }
+    $result
+}
+
+def sorted-pairs [pairs: list]: nothing -> list {
+    if ($pairs | is-empty) { [] } else { $pairs | sort-by left_position right_position }
+}
+
+# Independent components have additive cardinality and penalty objectives
+# and a Cartesian product of their optimum sets. One global work cap still
+# covers all candidate attempts. The count factors are exact even when their
+# product cannot be encoded as a machine integer.
+export def solve-graph [graph: record, state_cap: int]: nothing -> record {
+    if $state_cap < 1 or $state_cap > 250000 {
+        error make {msg: "assignment state cap must be 1..250000"}
+    }
+    let partition = (components $graph.edges)
+    let base = 1000000000
+    mut examined = 0
+    mut cardinality = 0
+    mut hi = 0
+    mut lo = 0
+    mut factors = []
+    mut product = 1
+    mut fits = true
+    mut witness = []
+    mut alternative = []
+    mut changed = false
+    mut forced = []
+    mut possible = []
+    mut evidence = []
+    for component in $partition {
+        let remaining = ($state_cap - $examined)
+        let solved = (solve-component $component.edges $remaining)
+        $examined += $solved.examined_attempts
+        $cardinality += $solved.objective.cardinality
+        let carry = ($lo + $solved.objective.total_gap_minor_remainder)
+        $hi += ($solved.objective.total_gap_billions + ($carry // $base))
+        $lo = ($carry mod $base)
+        let factor = $solved.optimum_count
+        if $factor > 1 {
+            $factors = ($factors | append $factor)
+            if $fits {
+                if $product > (9223372036854775807 // $factor) {
+                    $fits = false
+                } else {
+                    $product *= $factor
+                }
+            }
+        }
+        $witness = ($witness | append $solved.witness)
+        if not $changed and $factor > 1 {
+            $alternative = ($alternative | append $solved.alternative_witness)
+            $changed = true
+        } else {
+            $alternative = ($alternative | append $solved.witness)
+        }
+        $forced = ($forced | append $solved.forced_pairs)
+        $possible = ($possible | append $solved.possible_pairs)
+        $evidence = ($evidence | append {
+            component_id: ($evidence | length)
+            left_positions: $component.left_positions
+            right_positions: $component.right_positions
+            examined_attempts: $solved.examined_attempts
+            objective: $solved.objective
+            optimum_count: $factor
+        })
+    }
+    {
+        format: "siftmark-assignment-v1"
+        state_cap: $state_cap
+        examined_attempts: $examined
+        objective: {cardinality: $cardinality, total_gap_billions: $hi, total_gap_minor_remainder: $lo}
+        optimum_count: (if $fits { $product } else { null })
+        optimum_count_factors: $factors
+        unique: (not $changed)
+        component_count: ($partition | length)
+        components: $evidence
+        witness: (sorted-pairs $witness)
+        alternative_witness: (if $changed { sorted-pairs $alternative } else { null })
+        forced_pairs: (sorted-pairs $forced)
+        possible_pairs: (sorted-pairs $possible)
         graph: $graph
     }
 }

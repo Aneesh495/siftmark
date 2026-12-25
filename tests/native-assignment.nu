@@ -19,4 +19,14 @@ def main [] {
     assert equal $empty.optimum_count 1
     assert equal $empty.objective.cardinality 0
     assert equal $empty.witness []
+    assert equal $empty.optimum_count_factors []
+    assert equal $empty.component_count 0
+    let separate = (1..40 | each {|i| {id: $"wide-($i)" currency: USD amount_minor: 0}})
+    let wide = (solve-graph (candidate-graph $separate $separate false exact 0 40) 80)
+    assert equal $wide.component_count 40
+    assert equal $wide.examined_attempts 80
+    assert equal $wide.objective.cardinality 40
+    assert equal $wide.optimum_count 1
+    assert equal ($wide.forced_pairs | length) 40
+    assert (try { solve-graph (candidate-graph $separate $separate false exact 0 40) 79 | ignore; false } catch { true })
 }
