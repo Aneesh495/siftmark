@@ -588,3 +588,16 @@ means malformed/invalid input. `--receipt` and `--verify-receipt` bind
 the exact captured policy bytes, native coverage, inputs and implementation;
 the digest is not a signature. Replaying a denied diagnostic also exits 3.
 No operation executes or approves a transaction.
+
+The bundled `fixtures/assignment-policy-review.json` is a synthetic example
+for the two bundled fixture files at an explicit 100-minor-unit candidate limit.
+This is a reproducible diagnostic exercise, not an authorization or actual financial data.
+
+```sh
+bin/siftmark assignment-review fixtures/invoices.json fixtures/settlements.json \\
+  --identifier exact --max-gap 100 --policy fixtures/assignment-policy-review.json --receipt
+```
+
+The standard package acceptance replays this exact example through the relocated
+symlink entrypoint, compares source and installed receipts, and checks valid
+policy denial, changed captured source/policy and cross-operation rejection.

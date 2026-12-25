@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = (
     ".github/workflows/verify.yml", ".gitignore", "Makefile", "README.md",
     "bin/siftmark", "siftmark.nu", "docs/acceptance.md", "docs/architecture.md",
-    "fixtures/batch.json", "fixtures/invoices.json", "fixtures/mapped-invoices.csv",
+    "fixtures/assignment-policy-review.json", "fixtures/batch.json", "fixtures/invoices.json", "fixtures/mapped-invoices.csv",
     "fixtures/mapped-schema.json", "fixtures/mapped-settlements.json",
     "fixtures/policy-review.json", "fixtures/settlements.json",
     "fixtures/split-invoices.json", "fixtures/split-settlements.json",
