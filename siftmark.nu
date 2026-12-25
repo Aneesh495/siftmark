@@ -1,6 +1,7 @@
 use modules/core.nu reconcile
 use modules/candidates.nu candidate-graph
 use modules/assignment.nu solve-graph
+use modules/change.nu assignment-change
 use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped object-field-count]
 use modules/policy.nu [parse-policy evaluate-policy]
 use modules/summary.nu [summary-for batch-summary-for]
@@ -275,6 +276,39 @@ def "main assignment-compare" [left: path, right: path, baseline: path, candidat
             edge_changes: (assignment-delta $before.result.graph.edges $after.result.graph.edges)
             forced_changes: (assignment-delta $before.result.forced_pairs $after.result.forced_pairs)
             possible_changes: (assignment-delta $before.result.possible_pairs $after.result.possible_pairs)
+        } | to json --raw
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+}
+
+# Analyze distinct captures only after both are replayed against explicit inputs.
+def "main assignment-change" [previous_left: path, previous_right: path, previous_receipt: path, current_left: path, current_right: path, current_receipt: path, --schema: path, --left-key: string, --right-key: string, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --previous-sha256: string, --current-sha256: string] {
+    try {
+        if $schema == null or $left_key == null or $right_key == null {
+            error make {msg: "assignment-change requires schema and both declared stable keys"}
+        }
+        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
+        let before = (graph-operation "assignment" $previous_left $previous_right $schema $identifier $max_gap $pair_cap $state_cap $time_rule false $previous_receipt $previous_sha256).sealed
+        let after = (graph-operation "assignment" $current_left $current_right $schema $identifier $max_gap $pair_cap $state_cap $time_rule false $current_receipt $current_sha256).sealed
+        let schema_raw = (raw-text $schema "schema")
+        if $before.result.graph.sources.schema != (source-identity $schema_raw) or $after.result.graph.sources.schema != (source-identity $schema_raw) or $before.implementation != $after.implementation or $before.runtime != $after.runtime {
+            error make {msg: "assignment-change requires identical captured schema and implementation"}
+        }
+        let mapping = (parse-schema $schema_raw)
+        if not ($left_key in $mapping.left.extra) or not ($right_key in $mapping.right.extra) {
+            error make {msg: "stable identity fields must be declared mapped extras"}
+        }
+        let evidence = (assignment-change $before.result $after.result $left_key $right_key)
+        {
+            format: "siftmark-assignment-change-v1"
+            previous: (assignment-snapshot $before)
+            current: (assignment-snapshot $after)
+            identity_fields: {left: $left_key, right: $right_key}
+            previous_sources: $before.result.graph.sources
+            current_sources: $after.result.graph.sources
+            evidence: $evidence
         } | to json --raw
     } catch {|error|
         print --stderr $error.msg

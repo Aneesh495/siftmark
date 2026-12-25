@@ -490,3 +490,23 @@ schema, time window and work caps for both scenarios; optional independent
 baseline/candidate SHA-256 checks bind externally held identities.
 The output describes changed evidence under declared rules, not a decision
 to accept a match or move funds.
+
+### Changes between independently captured assignments
+
+Use the same explicit mapped schema, candidate rule and caps to create each
+`assignment --receipt`; declare a stable, unique nonblank row identity as
+an extra field on each side. Compare separate captures:
+
+```sh
+bin/siftmark assignment-change before-left.json before-right.json before-receipt.json     after-left.json after-right.json after-receipt.json     --schema mapping.json --left-key source_key --right-key source_key
+```
+
+Both receipts are replayed independently. Identity is qualified by side and
+currency, so physical row reorder does not fabricate changes. Changed source
+evidence and changed candidate, forced or possible pairs seed a least-fixed-
+point traversal through both old and new component memberships, including
+bridges which merge or split components. Isolated changed rows are retained.
+The output lists affected keys (canonical JSON triples), affected component
+objectives and exact optimum counts, and untouched component counts. This is
+an explanation of complete recomputation, not an incremental speedup claim or
+a recommendation to alter financial records.
