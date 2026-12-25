@@ -131,6 +131,17 @@ class PackageTests(unittest.TestCase):
                                                  capture_output=True, text=True, timeout=15)
             self.assertEqual(original_assignment.returncode, 0, original_assignment.stderr)
             self.assertEqual(assignment.stdout, original_assignment.stdout)
+            assignment_receipt = self.run_cli(link, root, "assignment", a, b, "--receipt")
+            self.assertEqual(assignment_receipt.returncode, 0, assignment_receipt.stderr)
+            assignment_data = json.loads(assignment_receipt.stdout)
+            path = root / "assignment-receipt.json"
+            path.write_text(assignment_receipt.stdout)
+            replay = subprocess.run([str(NU), "--no-config-file", str(ROOT / "siftmark.nu"),
+                                     "assignment", str(a), str(b), "--verify-receipt", str(path),
+                                     "--expected-sha256", assignment_data["receipt_sha256"]],
+                                    cwd=root, capture_output=True, text=True, timeout=15)
+            self.assertEqual(replay.returncode,0,replay.stderr)
+            self.assertTrue(json.loads(replay.stdout)["verified"])
             denial = self.run_cli(link, root, a, b, "--policy", fixtures / "policy-review.json", "--receipt")
             self.assertEqual(denial.returncode, 3, denial.stderr)
             self.assertFalse(json.loads(denial.stdout)["policy"]["passed"])

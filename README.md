@@ -448,3 +448,25 @@ signed-64 range and preserves the decoded source values. Exact integer ticks
 or canonical integer strings are accepted; timestamps, missing values and
 fractional ticks are rejected rather than inferred. The assignment objective
 continues to minimize amount gap among eligible edges; time is only a gate.
+
+### Replayable candidate and assignment evidence
+
+Both diagnostic operations support explicit source-bound receipts without
+altering their normal output:
+
+```sh
+siftmark assignment left.json right.json --max-gap 2 --state-cap 100 --receipt > assignment.json
+siftmark assignment left.json right.json --max-gap 2 --state-cap 100 --verify-receipt assignment.json
+siftmark candidates left.json right.json --max-gap 2 --receipt > candidates.json
+siftmark candidates left.json right.json --max-gap 2 --verify-receipt candidates.json
+```
+
+The receipt binds the exact captured source and optional schema bytes, all
+declared rule parameters, the native result, the relevant implementation
+file fingerprints and Nushell version. Supply the same operation, sources
+and rule/caps on replay; optional `--expected-sha256` checks a separately held
+lowercase digest. Supplied JSON is never interpreted to choose a rule and
+only the exact native serialization (optionally one final newline) is
+accepted. Tampered or rehashed evidence fails even without an expected
+digest. A digest is an identity check, not a signature or an approval to
+perform financial transactions.

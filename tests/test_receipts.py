@@ -146,3 +146,72 @@ class ReceiptTests(unittest.TestCase):
             changed=copy/"modules/core.nu"
             changed.write_text(changed.read_text()+"\n# changes the exact source identity\n")
             self.assert_rejected(a,b,"--verify-receipt",rec,root=copy)
+
+    def test_graph_receipt_binds_operation_rule_and_exact_sources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            d = Path(temp)
+            a,b,rec = (d/name for name in ("a.json","b.json","receipt.json"))
+            left = [{"id":"x","currency":"USD","amount_minor":i} for i in (0,1)]
+            right = [{"id":"x","currency":"USD","amount_minor":i} for i in (0,2)]
+            a.write_bytes(encode(left)); b.write_bytes(encode(right))
+            original = a.read_bytes(),b.read_bytes()
+            for op,fmt in [("candidates","siftmark-candidate-graph-receipt-v1"),("assignment","siftmark-assignment-receipt-v1")]:
+                flags = ["--max-gap","2", "--identifier","exact"]
+                if op == "assignment":
+                    flags += ["--state-cap","100"]
+                plain = self.run_cli(op,a,b,*flags)
+                self.assertEqual(plain.returncode,0,plain.stderr)
+                result = self.run_cli(op,a,b,*flags,"--receipt")
+                self.assertEqual(result.returncode,0,result.stderr)
+                data = json.loads(result.stdout)
+                self.assertEqual(data["format"],fmt)
+                self.assertEqual(data["operation"],op)
+                self.assertEqual(data["result"],json.loads(plain.stdout))
+                self.assertEqual(data["runtime"],"0.118.0")
+                self.assertEqual(set(data["implementation"]),{"siftmark.nu","modules/core.nu","modules/ingest.nu","modules/candidates.nu"} | ({"modules/assignment.nu"} if op=="assignment" else set()))
+                for path,sha in data["implementation"].items():
+                    self.assertEqual(sha,digest((ROOT/path).read_bytes()))
+                sha=self.check_digest(data)
+                rec.write_text(result.stdout)
+                replay=self.run_cli(op,a,b,*flags,"--verify-receipt",rec,"--expected-sha256",sha,cwd=d)
+                self.assertEqual(replay.returncode,0,replay.stderr)
+                self.assertEqual(json.loads(replay.stdout),{"verified":True,"operation":op,"receipt_sha256":sha})
+                self.assert_rejected(op,a,b,"--max-gap","3","--verify-receipt",rec)
+                self.assert_rejected(op,a,b,*flags,"--verify-receipt",rec,"--expected-sha256","0"*64)
+                self.assert_rejected(op,a,b,*flags,"--expected-sha256",sha)
+                self.assert_rejected(op,a,b,*flags,"--receipt","--verify-receipt",rec)
+                other = "assignment" if op=="candidates" else "candidates"
+                self.assert_rejected(other,a,b,"--max-gap","2","--verify-receipt",rec)
+                if op=="assignment":
+                    self.assert_rejected(op,a,b,"--max-gap","2","--state-cap","101","--verify-receipt",rec)
+                a.write_bytes(original[0]+b" ")
+                self.assert_rejected(op,a,b,*flags,"--verify-receipt",rec)
+                a.write_bytes(original[0])
+                data["result"]["format"]="forged"
+                data["receipt_sha256"]=digest(encode({k:v for k,v in data.items() if k!="receipt_sha256"}))
+                rec.write_bytes(encode(data)+b"\n")
+                self.assert_rejected(op,a,b,*flags,"--verify-receipt",rec)
+                rec.write_text(result.stdout.replace('"operation":','"operation":"forged","operation":',1))
+                self.assert_rejected(op,a,b,*flags,"--verify-receipt",rec)
+                rec.write_text(result.stdout)
+                self.assertEqual((a.read_bytes(),b.read_bytes()),original)
+
+    def test_graph_receipt_rejects_implementation_change_and_nonregular(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as temp:
+            d=Path(temp); relocated=d/"source"; relocated.mkdir()
+            shutil.copy(ROOT/"siftmark.nu",relocated)
+            shutil.copytree(ROOT/"modules",relocated/"modules")
+            a,b=ROOT/"fixtures/invoices.json",ROOT/"fixtures/settlements.json"
+            result=self.run_cli("assignment",a,b,"--receipt")
+            self.assertEqual(result.returncode,0,result.stderr)
+            rec=d/"receipt";rec.write_text(result.stdout)
+            ok=self.run_cli("assignment",a,b,"--verify-receipt",rec,root=relocated)
+            self.assertEqual(ok.returncode,0,ok.stderr)
+            path=relocated/"modules/assignment.nu"
+            path.write_text(path.read_text()+"\n# exact source identity changed\n")
+            self.assert_rejected("assignment",a,b,"--verify-receipt",rec,root=relocated)
+            if hasattr(os,"mkfifo"):
+                rec.unlink();os.mkfifo(rec)
+                bad=self.assert_rejected("assignment",a,b,"--verify-receipt",rec)
+                self.assertIn("regular file",bad.stderr)
