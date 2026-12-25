@@ -2,6 +2,7 @@ use std/assert
 use ../modules/candidates.nu candidate-graph
 use ../modules/assignment.nu [solve-graph solve-general-graph solve-coverage]
 use ../modules/change.nu assignment-change
+use ../modules/policy.nu [parse-assignment-policy evaluate-assignment-policy]
 
 def main [] {
     let left = [{id: x currency: USD amount_minor: 0} {id: x currency: USD amount_minor: 0}]
@@ -74,5 +75,22 @@ def main [] {
     assert equal ((solve-coverage $shuffled 4).left) {guaranteed: [0 1] possible_not_guaranteed: [] never: [2]}
     assert equal ((solve-coverage $shuffled 4).right) {guaranteed: [0 1] possible_not_guaranteed: [] never: [2]}
     assert (try { solve-coverage $shuffled 3 | ignore; false } catch { true })
+
+    let review_limits = {max_ambiguous_components: 1 max_optional_left: 0 max_optional_right: 2
+        max_total_gap_minor: 0 max_unmatched_left: 0 max_unmatched_right: 1}
+    let review_rule = (parse-assignment-policy ({version: 1 assignment_budgets: {USD: $review_limits}} | to json --raw))
+    let review = (evaluate-assignment-policy $cov $review_rule)
+    assert equal $review.passed true
+    assert equal $review.currencies.0.left {count: 1 guaranteed: 1 optional: 0 never: 0 unmatched: 0}
+    assert equal $review.currencies.0.right {count: 2 guaranteed: 0 optional: 2 never: 0 unmatched: 1}
+    let stricter = ($review_rule | update assignment_budgets.USD.max_optional_right 1)
+    let denied = (evaluate-assignment-policy $cov $stricter)
+    assert equal $denied.passed false
+    assert equal $denied.violations.0.budget_name "max_optional_right"
+    let unconfigured = (evaluate-assignment-policy $cov {version: 1 assignment_budgets: {}})
+    assert equal $unconfigured.violations.0.code "unconfigured-currency"
+    let empty_review = (evaluate-assignment-policy (solve-coverage (candidate-graph [] [] false exact 0 1) 1) $review_rule)
+    assert equal $empty_review.passed true
+    assert equal $empty_review.unused_configured_currencies [USD]
 
 }

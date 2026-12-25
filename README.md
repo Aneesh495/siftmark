@@ -552,3 +552,39 @@ can give a guaranteed left row with no forced edge. The same explicit
 candidate and state bounds apply; no partial certainty is returned on failure.
 The operation also supports its own exact replay receipt. This is diagnostic
 evidence, not settlement authorization.
+
+
+### Explicit assignment-review diagnostics
+
+`siftmark assignment-review LEFT RIGHT --policy POLICY.json` evaluates the
+same exact optimum-coverage diagnostic against explicit per-currency limits,
+without making or authorizing any settlement. The version 1 assignment
+policy is distinct from the strict reconciliation policy:
+
+```json
+{
+  "version": 1,
+  "assignment_budgets": {
+    "USD": {
+      "max_ambiguous_components": 0,
+      "max_optional_left": 0,
+      "max_optional_right": 0,
+      "max_total_gap_minor": 100,
+      "max_unmatched_left": 0,
+      "max_unmatched_right": 0
+    }
+  }
+}
+```
+
+The result records each observed currency's exact optimum gap (base-1e9
+limbs), cardinality, guaranteed/optional/never-covered rows and unmatched
+count. A guaranteed row is not a guaranteed pair; optional coverage is
+different from the count unmatched in each optimum. An observed currency
+without an explicit budget is denied; configured but absent currencies are
+listed separately. There is no cross-currency arithmetic or selected-witness
+dependence. Exit 3 means a valid diagnostic exceeded a policy limit; exit 2
+means malformed/invalid input. `--receipt` and `--verify-receipt` bind
+the exact captured policy bytes, native coverage, inputs and implementation;
+the digest is not a signature. Replaying a denied diagnostic also exits 3.
+No operation executes or approves a transaction.

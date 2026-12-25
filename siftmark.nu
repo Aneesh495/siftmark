@@ -3,7 +3,7 @@ use modules/candidates.nu candidate-graph
 use modules/assignment.nu [solve-graph solve-coverage]
 use modules/change.nu assignment-change
 use modules/ingest.nu [raw-text parse-schema parse-flat-json parse-mapped object-field-count]
-use modules/policy.nu [parse-policy evaluate-policy]
+use modules/policy.nu [parse-policy evaluate-policy parse-assignment-policy evaluate-assignment-policy]
 use modules/summary.nu [summary-for batch-summary-for]
 
 const ROOT = path self .
@@ -235,6 +235,69 @@ def "main assignment-coverage" [left: path, right: path, --schema: path, --ident
         print --stderr $error.msg
         exit 2
     }
+}
+
+
+def assignment-policy-fingerprints []: nothing -> record {
+    let policy_path = ([$ROOT "modules/policy.nu"] | path join)
+    graph-fingerprints "assignment-coverage" | insert "modules/policy.nu" (raw-text $policy_path "assignment policy implementation" | hash sha256)
+}
+
+# The input rules, policy, candidate graph and captured source bytes are
+# always supplied by the caller, never taken from an untrusted receipt.
+def assignment-review-command [left: path, right: path, schema: any, identifier: string, max_gap: int, pair_cap: int, state_cap: int, time_rule: any, policy_path: path, receipt: bool, verify_receipt: any, expected_sha256: any]: nothing -> record {
+    if $receipt and $verify_receipt != null {
+        error make {msg: "receipt and verify-receipt are mutually exclusive"}
+    }
+    if $expected_sha256 != null {
+        if $verify_receipt == null or not ($expected_sha256 =~ '^[0-9a-f]{64}$') {
+            error make {msg: "expected-sha256 requires verify-receipt and 64 lowercase hex digits"}
+        }
+    }
+    let bind = ($receipt or $verify_receipt != null)
+    let before = if $bind { assignment-policy-fingerprints } else { {} }
+    let raw = (raw-text $policy_path "assignment policy")
+    let policy = (parse-assignment-policy $raw)
+    let graph = (candidate-command $left $right $schema $identifier $max_gap $pair_cap $time_rule)
+    let coverage = (solve-coverage $graph $state_cap)
+    let decision = (evaluate-assignment-policy $coverage $policy)
+    let result = {format: "siftmark-assignment-review-v1" policy_source: (source-identity $raw)
+        coverage: $coverage decision: $decision}
+    let denied = (not $decision.passed)
+    if not $bind { return {encoded: ($result | to json --raw), denied: $denied} }
+    if (assignment-policy-fingerprints) != $before {
+        error make {msg: "implementation changed during assignment review"}
+    }
+    let payload = {format: "siftmark-assignment-review-receipt-v1" operation: "assignment-review"
+        runtime: (version | get version) implementation: $before result: $result}
+    let sha = ($payload | to json --raw | hash sha256)
+    let sealed = ($payload | insert receipt_sha256 $sha)
+    let encoded = ($sealed | to json --raw)
+    if $verify_receipt == null { return {encoded: $encoded, denied: $denied} }
+    let supplied = (raw-text $verify_receipt "assignment review receipt")
+    if $expected_sha256 != null and $expected_sha256 != $sha {
+        error make {msg: "assignment review receipt differs from independently supplied digest"}
+    }
+    if $supplied != $encoded and $supplied != ($encoded + "\n") {
+        error make {msg: "assignment review receipt differs from exact native replay"}
+    }
+    {encoded: ({verified: true operation: "assignment-review" receipt_sha256: $sha policy_passed: $decision.passed} | to json --raw), denied: $denied}
+}
+
+def "main assignment-review" [left: path, right: path, --policy: path, --schema: path, --identifier: string = "exact", --max-gap: int = 0, --pair-cap: int = 100000, --state-cap: int = 100000, --left-time-field: string, --right-time-field: string, --max-time-gap: int, --receipt, --verify-receipt: path, --expected-sha256: string] {
+    let result = try {
+        if $policy == null { error make {msg: "assignment-review requires an explicit policy"} }
+        let time_rule = (time-policy $left_time_field $right_time_field $max_time_gap)
+        assignment-review-command $left $right $schema $identifier $max_gap $pair_cap $state_cap $time_rule $policy $receipt $verify_receipt $expected_sha256
+    } catch {|error|
+        print --stderr $error.msg
+        exit 2
+    }
+    if $result.denied {
+        print $result.encoded
+        exit 3
+    }
+    $result.encoded
 }
 
 # Compare independently replayed assignments against identical captured inputs.
