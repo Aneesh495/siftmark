@@ -159,3 +159,65 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(pairs(data["forced_pairs"]),pairs(data["witness"]))
         self.assertEqual(data["graph"]["examined_pairs"],n)
         print(f"Native sparse assignment acceptance: {n} components in {elapsed:.3f}s")
+
+    def test_native_profile_stages_and_complete_controlled_output(self):
+        import hashlib
+        for n, repeat in ((7, 2), (1000, 1), (2000, 1)):
+            command = [NU, "--no-config-file", str(ROOT/"scripts/profile_assignment.nu"),
+                       str(n), "--repetitions", str(repeat)]
+            run = subprocess.run(command, capture_output=True, text=True, timeout=90)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            profile = json.loads(run.stdout)
+            self.assertEqual(profile["format"], "siftmark-assignment-profile-v1")
+            self.assertEqual(profile["runtime"], "0.118.0")
+            self.assertEqual(profile["size"], n)
+            self.assertEqual(len(profile["measurements"]), repeat)
+            self.assertEqual(profile["warmup"], 1)
+            left = [row(f"profile-{i+1}", i+1) for i in range(n)]
+            right = [row(f"profile-{i+1}", i+2) for i in range(n)]
+            edges = [dict(left_position=i,right_position=i,currency="USD",
+                          amount_gap_minor=1,identical_id=True) for i in range(n)]
+            data = profile["result"]
+            graph = data["graph"]
+            expected_graph = {
+                "format": "siftmark-candidate-graph-v1",
+                "rule": {"identifier": "exact", "max_gap_minor": 1, "pair_cap": n},
+                "examined_pairs": n,
+                "left": [dict(a, position=i) for i,a in enumerate(left)],
+                "right": [dict(a, position=i) for i,a in enumerate(right)],
+                "edges": edges,
+                "isolated_left": [], "isolated_right": [],
+            }
+            obj = dict(cardinality=n,total_gap_billions=0,total_gap_minor_remainder=n)
+            one = dict(cardinality=1,total_gap_billions=0,total_gap_minor_remainder=1)
+            self.assertEqual(data, {
+                "format": "siftmark-assignment-v1", "state_cap": 2*n, "examined_attempts": 2*n,
+                "objective": obj, "optimum_count": 1, "optimum_count_factors": [],
+                "unique": True, "component_count": n,
+                "components": [dict(component_id=i,left_positions=[i],right_positions=[i],
+                                    examined_attempts=2,objective=one,optimum_count=1) for i in range(n)],
+                "witness": edges, "alternative_witness": None, "forced_pairs": edges,
+                "possible_pairs": edges, "graph": expected_graph,
+            })
+            def digest(value):
+                return hashlib.sha256(json.dumps(value,separators=(",", ":"),ensure_ascii=False).encode()).hexdigest()
+            input_value = [[{"id": r["id"], "currency": r["currency"], "amount_minor": r["amount_minor"]}
+                            for r in rows] for rows in (left,right)]
+            self.assertEqual(profile["input_sha256"], digest(input_value))
+            for m in profile["measurements"]:
+                for name in ("graph_ns", "solve_ns", "serialization_ns"):
+                    self.assertIsInstance(m[name], int)
+                    self.assertGreaterEqual(m[name], 0)
+                self.assertEqual(m["graph_sha256"], digest(graph))
+                self.assertEqual(m["result_sha256"], digest(data))
+            for file, sha in profile["implementation"].items():
+                self.assertEqual(hashlib.sha256((ROOT/file).read_bytes()).hexdigest(), sha)
+            self.assertEqual(set(profile["implementation"]), {
+                "scripts/profile_assignment.nu","modules/candidates.nu","modules/assignment.nu","modules/core.nu"})
+            print("Native profile stages:", n, profile["measurements"])
+
+        for args in (("0",), ("10001",), ("7", "--repetitions", "0")):
+            rejected = subprocess.run([NU, "--no-config-file", str(ROOT/"scripts/profile_assignment.nu"), *args],
+                                      capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertEqual(rejected.stdout.strip(), "")

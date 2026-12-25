@@ -21,7 +21,7 @@ MANIFEST = (
     "fixtures/policy-review.json", "fixtures/settlements.json",
     "fixtures/split-invoices.json", "fixtures/split-settlements.json",
     "modules/core.nu", "modules/candidates.nu", "modules/assignment.nu", "modules/change.nu", "modules/ingest.nu", "modules/policy.nu", "modules/summary.nu",
-    "scripts/benchmark_reconcile.py", "scripts/bootstrap-nu.sh",
+    "scripts/benchmark_reconcile.py", "scripts/profile_assignment.nu", "scripts/bootstrap-nu.sh",
     "scripts/package_source.py", "tests/test_compare.py", "tests/test_grouped.py",
     "tests/test_package.py", "tests/test_policy.py", "tests/test_receipts.py", "tests/test_audit.py", "tests/test_batch.py",
     "tests/test_reconcile.py", "tests/test_schema.py", "tests/native-summary.nu", "tests/native-ingest-policy.nu",
