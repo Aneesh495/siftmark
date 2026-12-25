@@ -522,3 +522,19 @@ also binds the change-analysis implementation, runtime, source identities,
 and full closure evidence. It is not a signature or an authorization to
 make adjustments. Regenerate the underlying assignment receipts when
 changing evaluator versions.
+
+
+### Native assignment stage profiling
+
+Run `.build/nu --no-config-file scripts/profile_assignment.nu 1000 --repetitions 3`
+(or sizes 2,000, 5,000 and 10,000). On the controlled sparse disjoint
+fixture, the native profiler captures graph construction, assignment from
+that exact graph, and JSON serialization separately using Nushell's
+monotonic timer, retaining the actual computed values. Each repetition
+must produce the same graph/result digests as the excluded warm-up.
+Fixture generation, hashing, process startup and final formatting are
+not included. The report includes the fixture and implementation hashes,
+runtime and exact result. The standard test independently constructs the
+entire expected result and checks both source and relocated executions.
+Do not extrapolate this workload to dense connected components or treat
+different runner timings as controlled speedup evidence.
