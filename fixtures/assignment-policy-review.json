@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "assignment_budgets": {
+    "EUR": {
+      "max_ambiguous_components": 0,
+      "max_optional_left": 0,
+      "max_optional_right": 0,
+      "max_total_gap_minor": 0,
+      "max_unmatched_left": 1,
+      "max_unmatched_right": 0
+    },
+    "USD": {
+      "max_ambiguous_components": 1,
+      "max_optional_left": 2,
+      "max_optional_right": 0,
+      "max_total_gap_minor": 100,
+      "max_unmatched_left": 1,
+      "max_unmatched_right": 2
+    }
+  }
+}

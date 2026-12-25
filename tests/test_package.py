@@ -150,6 +150,85 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(tamper.returncode, 2, tamper.stderr)
             self.assertEqual(tamper.stdout.strip(), "")
 
+    def test_relocated_assignment_review_policy_and_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original = self.run_package(ROOT, root / "review-source.tar.gz")
+            with tarfile.open(fileobj=io.BytesIO(original), mode="r:gz") as tf:
+                self.assertIn("siftmark/fixtures/assignment-policy-review.json", tf.getnames())
+                tf.extractall(root, filter="data")
+            installed = root / "siftmark"
+            (installed / ".build").mkdir()
+            shutil.copy2(NU, installed / ".build/nu")
+            link = root / "assignment review entry"
+            link.symlink_to(installed / "bin/siftmark")
+            source_files = ROOT / "fixtures"
+            installed_files = installed / "fixtures"
+            a, b = installed_files / "invoices.json", installed_files / "settlements.json"
+            policy = installed_files / "assignment-policy-review.json"
+            self.assertEqual(policy.read_bytes(), (source_files / policy.name).read_bytes())
+            flags = ["--max-gap", "100", "--identifier", "exact"]
+            source = subprocess.run([str(NU), "--no-config-file", str(ROOT / "siftmark.nu"),
+                "assignment-review", str(source_files / a.name), str(source_files / b.name),
+                *flags, "--policy", str(source_files / policy.name), "--receipt"],
+                cwd=root, capture_output=True, text=True, timeout=30)
+            result = self.run_cli(link, root, "assignment-review", a, b, *flags, "--policy", policy, "--receipt")
+            self.assertEqual(source.returncode, 0, source.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, source.stdout)
+            sealed = json.loads(result.stdout)
+            decision = sealed["result"]["decision"]
+            self.assertTrue(decision["passed"])
+            self.assertEqual(decision["violations"], [])
+            by = {item["currency"]: item for item in decision["currencies"]}
+            self.assertEqual(set(by), {"EUR", "USD"})
+            usd = by["USD"]
+            self.assertEqual(usd["matched_cardinality"], 3)
+            self.assertEqual(usd["total_gap_billions"] * 10**9 + usd["total_gap_minor_remainder"], 100)
+            self.assertEqual(usd["ambiguous_components"], 1)
+            self.assertEqual(usd["left"], dict(count=4, guaranteed=2, optional=2, never=0, unmatched=1))
+            self.assertEqual(usd["right"], dict(count=5, guaranteed=3, optional=0, never=2, unmatched=2))
+            self.assertEqual(by["EUR"]["left"], dict(count=1, guaranteed=0, optional=0, never=1, unmatched=1))
+            self.assertEqual(by["EUR"]["right"], dict(count=0, guaranteed=0, optional=0, never=0, unmatched=0))
+            receipt = root / "review.json"
+            receipt.write_text(result.stdout)
+            replay = self.run_cli(link, root, "assignment-review", a, b, *flags, "--policy", policy,
+                                  "--verify-receipt", receipt, "--expected-sha256", sealed["receipt_sha256"])
+            self.assertEqual(replay.returncode, 0, replay.stderr)
+            self.assertTrue(json.loads(replay.stdout)["verified"])
+            self.assertTrue(json.loads(replay.stdout)["policy_passed"])
+            rules = json.loads(policy.read_text())
+            rules["assignment_budgets"]["USD"]["max_total_gap_minor"] = 99
+            strict = root / "strict-policy.json"
+            strict.write_text(json.dumps(rules))
+            wrong_rule = self.run_cli(link, root, "assignment-review", a, b, *flags, "--policy", strict,
+                                      "--verify-receipt", receipt)
+            self.assertEqual(wrong_rule.returncode, 2, wrong_rule.stderr)
+            changed = root / "changed-fixture.json"
+            changed.write_bytes(a.read_bytes() + b"\\n")
+            wrong_source = self.run_cli(link, root, "assignment-review", changed, b, *flags, "--policy", policy,
+                                        "--verify-receipt", receipt)
+            self.assertEqual(wrong_source.returncode, 2, wrong_source.stderr)
+            wrong_operation = self.run_cli(link, root, "assignment-coverage", a, b, *flags,
+                                           "--verify-receipt", receipt)
+            self.assertEqual(wrong_operation.returncode, 2, wrong_operation.stderr)
+            denied = self.run_cli(link, root, "assignment-review", a, b, *flags, "--policy", strict, "--receipt")
+            self.assertEqual(denied.returncode, 3, denied.stderr)
+            denial = json.loads(denied.stdout)
+            self.assertFalse(denial["result"]["decision"]["passed"])
+            self.assertEqual([(v["currency"], v["code"]) for v in denial["result"]["decision"]["violations"]],
+                             [("USD", "gap-budget")])
+            receipt.write_text(denied.stdout)
+            replay_denied = self.run_cli(link, root, "assignment-review", a, b, *flags, "--policy", strict,
+                                         "--verify-receipt", receipt,
+                                         "--expected-sha256", denial["receipt_sha256"])
+            self.assertEqual(replay_denied.returncode, 3, replay_denied.stderr)
+            self.assertTrue(json.loads(replay_denied.stdout)["verified"])
+            self.assertFalse(json.loads(replay_denied.stdout)["policy_passed"])
+            # The synthetic policy/captures are read-only and no output is written beside them.
+            for name in (a.name, b.name, policy.name):
+                self.assertEqual((installed_files / name).read_bytes(), (source_files / name).read_bytes())
+
     def test_runtime_gate_and_source_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
