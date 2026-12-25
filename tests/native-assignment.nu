@@ -1,6 +1,6 @@
 use std/assert
 use ../modules/candidates.nu candidate-graph
-use ../modules/assignment.nu solve-graph
+use ../modules/assignment.nu [solve-graph solve-general-graph]
 use ../modules/change.nu assignment-change
 
 def main [] {
@@ -46,4 +46,21 @@ def main [] {
     let unchanged = (assignment-change $first $reordered stable stable)
     assert equal $unchanged.affected_keys []
     assert equal $unchanged.before_untouched_component_count 2
+
+    # Shuffled disjoint edges, isolated endpoints, mixed currencies and
+    # near-limit penalties: exact entire wire result must match the
+    # unchanged general solver, not merely its cardinality.
+    let extreme_left = [{id: b currency: USD amount_minor: 0} {id: a currency: EUR amount_minor: 0} {id: unused currency: USD amount_minor: 7}]
+    let extreme_right = [{id: a currency: EUR amount_minor: 9223372036854775807} {id: b currency: USD amount_minor: 9223372036854775807} {id: lonely currency: USD amount_minor: 1}]
+    let disjoint = (candidate-graph $extreme_left $extreme_right false exact 9223372036854775807 10)
+    let shuffled = ($disjoint | update edges ($disjoint.edges | reverse))
+    let fast = (solve-graph $shuffled 4)
+    let slow = (solve-general-graph $shuffled 4)
+    assert equal ($fast | to json --raw) ($slow | to json --raw)
+    assert equal $fast.objective.total_gap_billions 18446744073
+    assert equal $fast.objective.total_gap_minor_remainder 709551614
+    assert (try { solve-graph $shuffled 3 | ignore; false } catch { true })
+    assert (try { solve-general-graph $shuffled 3 | ignore; false } catch { true })
+    assert equal ((solve-graph $graph 100) | to json --raw) ((solve-general-graph $graph 100) | to json --raw)
+
 }

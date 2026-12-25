@@ -243,3 +243,7 @@ CLI serialization: literal identifiers, exact signed integer limits, source
 lineage, duplicate fields, cumulative policy-budget exhaustion, ambiguity and
 group cancellation. Python's independent arbitrary-precision oracle remains
 part of the full test suite. Both native fixtures travel in the source archive.
+
+### Disjoint candidate specialization
+
+When each active left and right endpoint occurs in exactly one edge, cardinality-first optimality forces every edge. The native specialized solver builds the same canonical component evidence, two charged attempts per edge, exact two-limb penalty, and unique optimum as the general enumerator; isolated endpoints remain in the original graph. All connected or ambiguous cases retain the general search. The optional native profiler comparison evaluates the unchanged general algorithm and specialization on the identical graph in one process, checks complete serialized equality, and measures both paths with warm-up excluded. Timings characterize this synthetic sparse family only, not arbitrary ledger workloads.
