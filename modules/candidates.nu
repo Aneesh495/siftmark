@@ -13,13 +13,13 @@ def distance [x: int, y: int]: nothing -> any {
 
 # Binary bounds use only signed comparisons. Saturation at the input
 # domain endpoints avoids forming an overflowing x +/- tolerance.
-def amount-bound [rows: list, target: int, upper: bool]: nothing -> int {
+def integer-bound [rows: list, target: int, upper: bool, field: string]: nothing -> int {
     mut lo = 0
     mut hi = ($rows | length)
     while $lo < $hi {
         let mid = ($lo + (($hi - $lo) // 2))
-        let row = ($rows | get $mid)
-        if $row.amount_minor < $target or ($upper and $row.amount_minor == $target) {
+        let value = ($rows | get $mid | get $field)
+        if $value < $target or ($upper and $value == $target) {
             $lo = $mid + 1
         } else {
             $hi = $mid
@@ -28,14 +28,26 @@ def amount-bound [rows: list, target: int, upper: bool]: nothing -> int {
     $lo
 }
 
-def amount-window [sorted: list, amount: int, gap: int]: nothing -> list {
+def integer-window [sorted: list, amount: int, gap: int, field: string]: nothing -> list {
     let lower = -9223372036854775808
     let upper = 9223372036854775807
     let first = if $amount < ($lower + $gap) { $lower } else { $amount - $gap }
     let last = if $amount > ($upper - $gap) { $upper } else { $amount + $gap }
-    let lo = (amount-bound $sorted $first false)
-    let hi = (amount-bound $sorted $last true)
+    let lo = (integer-bound $sorted $first false $field)
+    let hi = (integer-bound $sorted $last true $field)
     if $hi <= $lo { [] } else { $sorted | skip $lo | first ($hi - $lo) }
+}
+
+# A complete cross product lies within the tolerance precisely when
+# both opposite endpoint distances do. Indexing it would add work.
+def needs-window [l: list, r: list, field: string, gap: int]: nothing -> bool {
+    let l_min = ($l | get $field | math min)
+    let l_max = ($l | get $field | math max)
+    let r_min = ($r | get $field | math min)
+    let r_max = ($r | get $field | math max)
+    let gap_a = (distance $l_min $r_max)
+    let gap_b = (distance $l_max $r_min)
+    not ($gap_a != null and $gap_b != null and $gap_a <= $gap and $gap_b <= $gap)
 }
 
 # Time is an explicitly declared integer tick field. No locale, timestamp
@@ -108,20 +120,17 @@ export def candidate-graph [left: any, right: any, mapped: bool, identifier: str
         # Keep the old Cartesian path for small and provably dense buckets.
         # The public examined_pairs and cap deliberately describe the logical
         # identifier/currency search space, not the optimized scan count.
-        let range_scan = if $cartesian_reference or ($l | length) * ($r | length) < 4096 {
-            false
-        } else {
-            let l_min = ($l | get amount_minor | math min)
-            let l_max = ($l | get amount_minor | math max)
-            let r_min = ($r | get amount_minor | math min)
-            let r_max = ($r | get amount_minor | math max)
-            let gap_a = (distance $l_min $r_max)
-            let gap_b = (distance $l_max $r_min)
-            not ($gap_a != null and $gap_b != null and $gap_a <= $max_gap and $gap_b <= $max_gap)
-        }
-        let sorted = if $range_scan { $r | sort-by amount_minor position } else { [] }
+        let field = if $cartesian_reference or ($l | length) * ($r | length) < 4096 {
+            null
+        } else if (needs-window $l $r amount_minor $max_gap) {
+            "amount_minor"
+        } else if $time_rule != null {
+            if (needs-window $l $r time_tick $time_rule.max_gap_ticks) { "time_tick" } else { null }
+        } else { null }
+        let sorted = if $field != null { $r | sort-by $field position } else { [] }
+        let window_gap = if $field == "time_tick" { $time_rule.max_gap_ticks } else { $max_gap }
         $l | each {|x|
-            let window = if $range_scan { amount-window $sorted $x.amount_minor $max_gap } else { $r }
+            let window = if $field != null { integer-window $sorted ($x | get $field) $window_gap $field } else { $r }
             $window | each {|y|
                 let gap = (distance $x.amount_minor $y.amount_minor)
                 if $gap != null and $gap <= $max_gap {

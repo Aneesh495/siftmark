@@ -44,4 +44,14 @@ def main [] {
     let dense = (candidate-graph $dense_l $dense_r false any 0 4225)
     assert equal ($dense | to json --raw) (candidate-graph $dense_l $dense_r false any 0 4225 --cartesian-reference | to json --raw)
     assert equal ($dense.edges | length) 4225
+    # A dense amount bucket can still have a sparse integer tick window.
+    let tick_l = ((1..80 | each {|i| {id: x currency: USD amount_minor: 3 source: {clock: ($i * 100)}}})
+        | append [{id: x currency: USD amount_minor: 3 source: {clock: -9223372036854775808}} {id: x currency: USD amount_minor: 3 source: {clock: 9223372036854775807}}])
+    let tick_r = ($tick_l | reverse | each {|row| $row | update source {ts: $row.source.clock}})
+    let tick_rule = {left_field: clock right_field: ts max_gap_ticks: 0}
+    let tick_fast = (candidate-graph $tick_l $tick_r true any 0 6724 $tick_rule)
+    let tick_ref = (candidate-graph $tick_l $tick_r true any 0 6724 $tick_rule --cartesian-reference)
+    assert equal ($tick_fast | to json --raw) ($tick_ref | to json --raw)
+    assert equal $tick_fast.examined_pairs 6724
+    assert equal ($tick_fast.edges | length) 82
 }
