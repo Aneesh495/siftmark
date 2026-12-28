@@ -18,6 +18,10 @@ jobs:
           python-version: "3.12"
       - run: make bootstrap
       - run: make test
+      - name: Paired native candidate range profile
+        run: |
+          .build/nu --no-config-file scripts/profile_candidate_ranges.nu > candidate-range-profile.json
+          cat candidate-range-profile.json
       - run: make demo > receipt.json && python -m json.tool receipt.json >/dev/null
 
       - run: make mapped-demo > mapped-receipt.json && python -m json.tool mapped-receipt.json >/dev/null

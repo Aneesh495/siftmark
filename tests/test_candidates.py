@@ -91,3 +91,12 @@ class CandidateTests(unittest.TestCase):
         left = [row(f"id-{i}", i) for i in range(1000)]
         right = [row(f"id-{i}", i+1) for i in range(0,1000,2)]
         self.check_graph(left, right, "exact", 1)
+
+    def test_sparse_range_and_signed_extremes_match_full_oracle(self):
+        rng = random.Random(73035)
+        left = [row("same", i * 1000) for i in range(85)] + [row("same", MIN), row("same", MAX), row("same", MIN)]
+        right = [row("same", i * 1000 + 1) for i in range(85)] + [row("same", MAX), row("same", MIN+1)]
+        rng.shuffle(left)
+        rng.shuffle(right)
+        for mode, gap in [("any", 1), ("exact", 0), ("any", MAX)]:
+            self.check_graph(left, right, mode, gap)
