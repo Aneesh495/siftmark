@@ -93,4 +93,27 @@ def main [] {
     assert equal $empty_review.passed true
     assert equal $empty_review.unused_configured_currencies [USD]
 
+
+    # Connected stars retain the full general-oracle wire output, including
+    # right-center reverse tie witness order and identical logical budget.
+    for n in [2 3 6 24] {
+        let center = [{id: star currency: USD amount_minor: 0}]
+        let leaves = (1..$n | each {|i| {id: star currency: USD amount_minor: ($i mod 3)}})
+        for left_center in [true false] {
+            let g = if $left_center {
+                candidate-graph $center $leaves false exact 2 $n
+            } else {
+                candidate-graph $leaves $center false exact 2 $n
+            }
+            let cap = if $left_center { $n + 1 } else { $n * ($n + 1) }
+            let actual = (solve-graph $g $cap)
+            let oracle = (solve-general-graph $g $cap)
+            assert equal ($actual | to json --raw) ($oracle | to json --raw)
+            assert equal $actual.examined_attempts $cap
+            let coverage = (solve-coverage $g $cap)
+            let reference = (solve-general-graph $g $cap --coverage)
+            assert equal ($coverage | to json --raw) ($reference | to json --raw)
+            assert (try { solve-graph $g ($cap - 1) | ignore; false } catch { true })
+        }
+    }
 }
