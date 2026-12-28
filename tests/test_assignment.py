@@ -211,6 +211,28 @@ class AssignmentTests(unittest.TestCase):
         self.assertEqual(data["graph"]["examined_pairs"],n)
         print(f"Native sparse assignment acceptance: {n} components in {elapsed:.3f}s")
 
+    def test_native_profile_star_shapes_preserve_exact_reference(self):
+        for shape, cap in (("left-star", 3 * 25), ("right-star", 3 * 24 * 25)):
+            command = [NU, "--no-config-file", str(ROOT/"scripts/profile_assignment.nu"),
+                       "3", "--shape", shape, "--fanout", "24",
+                       "--repetitions", "2", "--compare-reference"]
+            run = subprocess.run(command, capture_output=True, text=True, timeout=45)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            profile = json.loads(run.stdout)
+            self.assertEqual(profile["fixture"], shape + "-v1")
+            result = profile["result"]
+            self.assertEqual(result["examined_attempts"], cap)
+            self.assertEqual(result["state_cap"], cap)
+            self.assertEqual(result["objective"]["cardinality"], 3)
+            self.assertEqual(result["objective"]["total_gap_minor_remainder"], 0)
+            self.assertEqual(result["optimum_count"], 12 ** 3)
+            self.assertEqual(result["optimum_count_factors"], [12] * 3)
+            self.assertEqual(len(result["possible_pairs"]), 36)
+            self.assertEqual(result["forced_pairs"], [])
+            self.assertEqual(len(profile["measurements"]), 2)
+            for measurement in profile["measurements"]:
+                self.assertEqual(measurement["result_sha256"], measurement["reference_result_sha256"])
+
     def test_native_profile_stages_and_complete_controlled_output(self):
         import hashlib
         for n, repeat in ((7, 2), (1000, 2), (2000, 2), (5000, 1)):
