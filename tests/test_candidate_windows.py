@@ -88,3 +88,25 @@ class WindowTests(unittest.TestCase):
             result=self.run_window([],[],*args)
             self.assertEqual(result.returncode,2,result.stderr)
             self.assertEqual(result.stdout.strip(),"")
+
+    def test_dense_amount_sparse_time_matches_integer_oracle(self):
+        rng = random.Random(73036)
+        ticks = [i * 1000 for i in range(85)] + [MIN, MAX, MIN]
+        left = [dict(id="x",currency="USD",amount_minor=10,clock=t) for t in ticks]
+        right = [dict(id="x",currency="USD",amount_minor=10,ts=t) for t in ticks]
+        rng.shuffle(left)
+        rng.shuffle(right)
+        for gap in [0, 1, MAX]:
+            result = self.run_window(left, right, "--left-time-field","clock",
+                "--right-time-field","ts","--max-time-gap",str(gap))
+            self.assertEqual(result.returncode,0,result.stderr)
+            report=json.loads(result.stdout)
+            expect=[]
+            for i,a in enumerate(left):
+                for j,b in enumerate(right):
+                    delta=abs(a["clock"]-b["ts"])
+                    if delta <= gap:
+                        expect.append(dict(left_position=i,right_position=j,currency="USD",
+                                           amount_gap_minor=0,identical_id=True,time_gap_ticks=delta))
+            self.assertEqual(report["examined_pairs"],len(left)*len(right))
+            self.assertEqual(report["edges"],expect)
