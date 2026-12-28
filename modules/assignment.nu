@@ -142,11 +142,52 @@ def sorted-pairs [pairs: list]: nothing -> list {
     if ($pairs | is-empty) { [] } else { $pairs | sort-by left_position right_position }
 }
 
+# Connected star ambiguity has a closed form. Preserve the original
+# enumerator's logical attempt charge and deterministic witness order.
+# When the left side is the center, the enumerator visits right endpoints
+# in increasing order. When the right side is the center, later left
+# endpoints occur first because each skip precedes the taken branch.
+def solve-star-component [component: record, state_cap: int, coverage: bool]: nothing -> record {
+    let edges = $component.edges
+    let count = ($edges | length)
+    let left_center = (($component.left_positions | length) == 1)
+    let attempted = if $left_center { $count + 1 } else { $count * ($count + 1) }
+    if $attempted > $state_cap {
+        error make {msg: "assignment state cap exceeded before search completed"}
+    }
+    let gap = ($edges | get amount_gap_minor | math min)
+    let possible = ($edges | where amount_gap_minor == $gap)
+    let optima = if $left_center { $possible } else { $possible | reverse }
+    let n = ($optima | length)
+    let witness = [$optima.0]
+    let result = {
+        format: "siftmark-assignment-v1"
+        state_cap: $state_cap
+        examined_attempts: $attempted
+        objective: {cardinality: 1 total_gap_billions: ($gap // 1000000000) total_gap_minor_remainder: ($gap mod 1000000000)}
+        optimum_count: $n
+        unique: ($n == 1)
+        witness: $witness
+        alternative_witness: (if $n > 1 { [$optima.1] } else { null })
+        forced_pairs: (if $n == 1 { $witness } else { [] })
+        possible_pairs: $possible
+    }
+    if not $coverage { return $result }
+    let lp = ($possible | get left_position | uniq | sort)
+    let rp = ($possible | get right_position | uniq | sort)
+    $result | insert coverage {
+        left_guaranteed: (if ($lp | length) == 1 { $lp } else { [] })
+        right_guaranteed: (if ($rp | length) == 1 { $rp } else { [] })
+        left_possible: $lp
+        right_possible: $rp
+    }
+}
+
 # Independent components have additive cardinality and penalty objectives
 # and a Cartesian product of their optimum sets. One global work cap still
 # covers all candidate attempts. The count factors are exact even when their
 # product cannot be encoded as a machine integer.
-export def solve-general-graph [graph: record, state_cap: int, --coverage]: nothing -> record {
+export def solve-general-graph [graph: record, state_cap: int, --coverage, --star-fast]: nothing -> record {
     if $state_cap < 1 or $state_cap > 250000 {
         error make {msg: "assignment state cap must be 1..250000"}
     }
@@ -171,7 +212,15 @@ export def solve-general-graph [graph: record, state_cap: int, --coverage]: noth
     mut rp = []
     for component in $partition {
         let remaining = ($state_cap - $examined)
-        let solved = (solve-component $component.edges $remaining $coverage)
+        let edge_count = ($component.edges | length)
+        let lc = ($component.left_positions | length)
+        let rc = ($component.right_positions | length)
+        let simple_star = (($lc == 1 and $rc == $edge_count) or ($rc == 1 and $lc == $edge_count))
+        let solved = if $star_fast and $simple_star {
+            solve-star-component $component $remaining $coverage
+        } else {
+            solve-component $component.edges $remaining $coverage
+        }
         if $coverage {
             $lg = ($lg | append $solved.coverage.left_guaranteed)
             $rg = ($rg | append $solved.coverage.right_guaranteed)
@@ -249,7 +298,7 @@ export def solve-graph [graph: record, state_cap: int]: nothing -> record {
     let left_count = ($edges | get left_position | uniq | length)
     let right_count = ($edges | get right_position | uniq | length)
     if $left_count != $count or $right_count != $count {
-        return (solve-general-graph $graph $state_cap)
+        return (solve-general-graph $graph $state_cap --star-fast)
     }
     let attempts = (2 * $count)
     if $attempts > $state_cap {
@@ -323,7 +372,7 @@ export def solve-coverage [graph: record, state_cap: int]: nothing -> record {
     let l = ($edges | get left_position | uniq)
     let r = ($edges | get right_position | uniq)
     if ($l | length) != $count or ($r | length) != $count {
-        return (solve-general-graph $graph $state_cap --coverage)
+        return (solve-general-graph $graph $state_cap --coverage --star-fast)
     }
     coverage-envelope (solve-graph $graph $state_cap) $l $r $l $r
 }
