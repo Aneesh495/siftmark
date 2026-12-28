@@ -127,7 +127,7 @@ export def candidate-graph [left: any, right: any, mapped: bool, identifier: str
         } else if $time_rule != null {
             if (needs-window $l $r time_tick $time_rule.max_gap_ticks) { "time_tick" } else { null }
         } else { null }
-        let sorted = if $field != null { $r | sort-by $field position } else { [] }
+        let sorted = if $field == "time_tick" { $r | sort-by time_tick position } else if $field == "amount_minor" { $r | sort-by amount_minor position } else { [] }
         let window_gap = if $field == "time_tick" { $time_rule.max_gap_ticks } else { $max_gap }
         $l | each {|x|
             let window = if $field != null { integer-window $sorted ($x | get $field) $window_gap $field } else { $r }
