@@ -27,4 +27,21 @@ def main [] {
     assert equal $timed.isolated_right [1]
     assert equal $timed.left.0.source.clock "5"
 
+    # Exercise the indexed path with a sparse bucket above the threshold,
+    # including the full signed endpoints and duplicate equal amounts.
+    let l = ((1..80 | each {|i| {id: x currency: USD amount_minor: ($i * 100)}})
+        | append [{id: x currency: USD amount_minor: -9223372036854775808} {id: x currency: USD amount_minor: 9223372036854775807}])
+    let r = ($l | reverse)
+    let indexed = (candidate-graph $l $r false any 0 6724)
+    let reference = (candidate-graph $l $r false any 0 6724 --cartesian-reference)
+    assert equal ($indexed | to json --raw) ($reference | to json --raw)
+    assert equal $indexed.examined_pairs 6724
+    assert equal ($indexed.edges | length) 82
+    assert (try { candidate-graph $l $r false any 0 6723 | ignore; false } catch { true })
+
+    let dense_l = (1..65 | each {|i| {id: x currency: USD amount_minor: 5}})
+    let dense_r = ($dense_l | reverse)
+    let dense = (candidate-graph $dense_l $dense_r false any 0 4225)
+    assert equal ($dense | to json --raw) (candidate-graph $dense_l $dense_r false any 0 4225 --cartesian-reference | to json --raw)
+    assert equal ($dense.edges | length) 4225
 }

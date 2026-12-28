@@ -11,6 +11,33 @@ def distance [x: int, y: int]: nothing -> any {
     $high - $low
 }
 
+# Binary bounds use only signed comparisons. Saturation at the input
+# domain endpoints avoids forming an overflowing x +/- tolerance.
+def amount-bound [rows: list, target: int, upper: bool]: nothing -> int {
+    mut lo = 0
+    mut hi = ($rows | length)
+    while $lo < $hi {
+        let mid = ($lo + (($hi - $lo) // 2))
+        let row = ($rows | get $mid)
+        if $row.amount_minor < $target or ($upper and $row.amount_minor == $target) {
+            $lo = $mid + 1
+        } else {
+            $hi = $mid
+        }
+    }
+    $lo
+}
+
+def amount-window [sorted: list, amount: int, gap: int]: nothing -> list {
+    let lower = -9223372036854775808
+    let upper = 9223372036854775807
+    let first = if $amount < ($lower + $gap) { $lower } else { $amount - $gap }
+    let last = if $amount > ($upper - $gap) { $upper } else { $amount + $gap }
+    let lo = (amount-bound $sorted $first false)
+    let hi = (amount-bound $sorted $last true)
+    if $hi <= $lo { [] } else { $sorted | skip $lo | first ($hi - $lo) }
+}
+
 # Time is an explicitly declared integer tick field. No locale, timestamp
 # format or timezone is inferred. CSV-like canonical strings and JSON signed
 # integers are accepted; missing, null, fractional or out-of-range ticks fail.
@@ -30,7 +57,7 @@ def time-tick [row: record, field: string, side: string]: nothing -> int {
 
 # The graph is evidence only: it never creates financial adjustments or
 # chooses a match. Both full ordered vertex lists survive isolation.
-export def candidate-graph [left: any, right: any, mapped: bool, identifier: string, max_gap: int, pair_cap: int, time_rule: any = null]: nothing -> record {
+export def candidate-graph [left: any, right: any, mapped: bool, identifier: string, max_gap: int, pair_cap: int, time_rule: any = null, --cartesian-reference]: nothing -> record {
     if not ($identifier in [exact any]) {
         error make {msg: "identifier mode must be exact or any"}
     }
@@ -78,8 +105,24 @@ export def candidate-graph [left: any, right: any, mapped: bool, identifier: str
     let edges = ($groups | each {|group|
         let l = ($group.items | where side == "left")
         let r = ($group.items | where side == "right")
+        # Keep the old Cartesian path for small and provably dense buckets.
+        # The public examined_pairs and cap deliberately describe the logical
+        # identifier/currency search space, not the optimized scan count.
+        let range_scan = if $cartesian_reference or ($l | length) * ($r | length) < 4096 {
+            false
+        } else {
+            let l_min = ($l | get amount_minor | math min)
+            let l_max = ($l | get amount_minor | math max)
+            let r_min = ($r | get amount_minor | math min)
+            let r_max = ($r | get amount_minor | math max)
+            let gap_a = (distance $l_min $r_max)
+            let gap_b = (distance $l_max $r_min)
+            not ($gap_a != null and $gap_b != null and $gap_a <= $max_gap and $gap_b <= $max_gap)
+        }
+        let sorted = if $range_scan { $r | sort-by amount_minor position } else { [] }
         $l | each {|x|
-            $r | each {|y|
+            let window = if $range_scan { amount-window $sorted $x.amount_minor $max_gap } else { $r }
+            $window | each {|y|
                 let gap = (distance $x.amount_minor $y.amount_minor)
                 if $gap != null and $gap <= $max_gap {
                     let edge = {left_position: $x.position, right_position: $y.position, currency: $x.currency,
