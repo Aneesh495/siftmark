@@ -31,8 +31,7 @@ def main [] {
             if $timed { $row | insert source {clock: ($i * 1000)} } else { $row }
         })
         let r = ($l | reverse | each {|row|
-            if $timed { $row | update source {clock: ($row.source.clock + 1)} }
-            else { $row | update amount_minor ($row.amount_minor + 1) }
+            if $timed { $row | update source {clock: ($row.source.clock + 1)} } else { $row | update amount_minor ($row.amount_minor + 1) }
         })
         let cap = ($case.size * $case.size)
         let warm = (sample $l $r $cap 1 false $timed)
