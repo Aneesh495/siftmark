@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Fixed manifest intentionally excludes even untracked files with valid
 # source extensions (e.g. private JSON ledger accidentally placed in fixtures).
 MANIFEST = (
-    ".github/workflows/verify.yml", ".gitignore", "Makefile", "README.md",
+    ".github/workflows/verify.yml", ".github/workflows/native-demo-pages.yml", ".gitignore", "Makefile", "README.md",
     "bin/siftmark", "siftmark.nu", "docs/acceptance.md", "docs/architecture.md",
     "fixtures/assignment-policy-review.json", "fixtures/batch.json", "fixtures/invoices.json", "fixtures/mapped-invoices.csv",
     "fixtures/mapped-schema.json", "fixtures/mapped-settlements.json",
@@ -22,7 +22,7 @@ MANIFEST = (
     "fixtures/split-invoices.json", "fixtures/split-settlements.json",
     "modules/core.nu", "modules/candidates.nu", "modules/assignment.nu", "modules/change.nu", "modules/ingest.nu", "modules/policy.nu", "modules/summary.nu",
     "scripts/benchmark_reconcile.py", "scripts/profile_assignment.nu", "scripts/profile_candidate_ranges.nu", "scripts/bootstrap-nu.sh",
-    "scripts/package_source.py", "tests/test_compare.py", "tests/test_grouped.py",
+    "scripts/package_source.py", "scripts/build_pages_demo.py", "pages-demo/index.html", "pages-demo/style.css", "pages-demo/app.js", "pages-demo/check.mjs", "tests/test_pages_demo.py", "tests/test_compare.py", "tests/test_grouped.py",
     "tests/test_package.py", "tests/test_policy.py", "tests/test_receipts.py", "tests/test_audit.py", "tests/test_batch.py",
     "tests/test_reconcile.py", "tests/test_schema.py", "tests/native-summary.nu", "tests/native-ingest-policy.nu",
     "tests/test_candidates.py", "tests/test_candidate_windows.py", "tests/native-candidates.nu", "tests/test_assignment.py", "tests/test_assignment_change.py", "tests/native-assignment.nu", "tests/native-assignment-change.nu",
