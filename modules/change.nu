@@ -79,26 +79,40 @@ def endpoints [edge_changes: list]: nothing -> list {
 # Propagate through BOTH old and new component membership. New bridges can
 # join previously disjoint components; old bridges can leave split components.
 # The least fixed point contains every vertex reachable from a changed seed.
-def affected-closure [seeds: list, components: list]: nothing -> list {
-    let links = ($components | each {|part|
-        $part.members | each {|key| {key: $key, neighbors: $part.members}}
+# Use a vertex-to-component membership index, not a materialized clique.
+# Visiting a component once is enough to propagate all of its members.
+export def affected-closure-report [seeds: list, components: list]: nothing -> record {
+    let links = ($components | enumerate | each {|part|
+        $part.item.members | each {|key| {key: $key, component: $part.index}}
     } | flatten)
     let by_key = (index $links)
     mut pending = ($seeds | uniq | sort)
     mut visited = ($pending | reduce -f {} {|key, acc| $acc | insert $key true})
+    mut seen_components = {}
+    mut component_expansions = 0
+    mut member_visits = 0
     mut cursor = 0
     while $cursor < ($pending | length) {
         let key = ($pending | get $cursor)
         $cursor += 1
-        let adjacent = (try { $by_key | get $key | get neighbors | flatten | uniq } catch { [] })
-        for neighbor in $adjacent {
-            if not (try { $visited | get $neighbor } catch { false }) {
-                $visited = ($visited | insert $neighbor true)
-                $pending = ($pending | append $neighbor)
+        let adjacent = (try { $by_key | get $key | get component } catch { [] })
+        for component in $adjacent {
+            let cid = ($component | into string)
+            if not (try { $seen_components | get $cid } catch { false }) {
+                $seen_components = ($seen_components | insert $cid true)
+                $component_expansions += 1
+                let members = ($components | get $component | get members)
+                $member_visits += ($members | length)
+                for neighbor in $members {
+                    if not (try { $visited | get $neighbor } catch { false }) {
+                        $visited = ($visited | insert $neighbor true)
+                        $pending = ($pending | append $neighbor)
+                    }
+                }
             }
         }
     }
-    $pending | sort
+    {keys: ($pending | sort), component_expansions: $component_expansions, member_visits: $member_visits}
 }
 
 export def assignment-change [before: record, after: record, left_field: string, right_field: string]: nothing -> record {
@@ -110,7 +124,7 @@ export def assignment-change [before: record, after: record, left_field: string,
     let possible_changes = (changes $old.possible $new.possible)
     let row_keys = ($row_changes | each {|change| $change.key})
     let seeds = ($row_keys | append (endpoints $edge_changes) | append (endpoints $forced_changes) | append (endpoints $possible_changes) | uniq | sort)
-    let affected = (affected-closure $seeds ($old.components | append $new.components))
+    let affected = ((affected-closure-report $seeds ($old.components | append $new.components)).keys)
     {
         row_changes: $row_changes
         edge_changes: $edge_changes

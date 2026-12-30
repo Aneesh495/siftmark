@@ -230,3 +230,46 @@ class AssignmentChangeTests(unittest.TestCase):
         actual = [{tuple(json.loads(k)) for k in keys} for keys in json.loads(output.stdout)]
         self.assertEqual(actual, expected)
         print("Native change closure: 200 generated controls and 1,000 sparse components")
+
+
+class ComponentMembershipTraversalTests(unittest.TestCase):
+    def test_native_component_expansion_matches_literal_union(self):
+        rng = random.Random(1135)
+        corpus = []
+        for _ in range(96):
+            groups = [{"members": sorted(set(rng.randrange(12) for _ in range(rng.randrange(1, 8))))}
+                      for _ in range(rng.randrange(8))]
+            corpus.append({"seeds": sorted(set(rng.randrange(14) for _ in range(3))), "components": groups})
+        # Three overlapping 40-member sets, one isolated group and a duplicate
+        # member are actual membership records, not financial transactions.
+        corpus.append({"seeds": [0], "components": [
+            {"members": list(range(40))}, {"members": list(range(39, 79))},
+            {"members": list(range(78, 118))}, {"members": [200, 201]}]})
+        # Use strings like the real stable keys (including an escaped delimiter).
+        for case in corpus:
+            case["seeds"] = [f"k.{v}" for v in case["seeds"]]
+            for part in case["components"]:
+                part["members"] = [f"k.{v}" for v in part["members"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "corpus.json"
+            path.write_text(json.dumps(corpus))
+            run = subprocess.run([NU, "--no-config-file", str(ROOT/"tests/native-closure-work.nu"), str(path)],
+                                 text=True, capture_output=True, timeout=35)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        actual = json.loads(run.stdout)
+        self.assertEqual(len(actual), len(corpus))
+        for case, got in zip(corpus, actual):
+            keys = set(case["seeds"])
+            while True:
+                expanded = keys | {member for part in case["components"] if keys.intersection(part["members"])
+                                   for member in part["members"]}
+                if expanded == keys:
+                    break
+                keys = expanded
+            reached = [p["members"] for p in case["components"] if keys.intersection(p["members"])]
+            self.assertEqual(got["keys"], sorted(keys))
+            self.assertEqual(got["component_expansions"], len(reached))
+            self.assertEqual(got["member_visits"], sum(map(len, reached)))
+        self.assertEqual(actual[-1]["component_expansions"], 3)
+        self.assertEqual(len(actual[-1]["keys"]), 118)
+        self.assertEqual(actual[-1]["member_visits"], 120)
