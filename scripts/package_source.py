@@ -25,7 +25,7 @@ MANIFEST = (
     "scripts/package_source.py", "scripts/build_pages_demo.py", "pages-demo/index.html", "pages-demo/style.css", "pages-demo/app.js", "pages-demo/check.mjs", "tests/test_pages_demo.py", "tests/test_compare.py", "tests/test_grouped.py",
     "tests/test_package.py", "tests/test_policy.py", "tests/test_receipts.py", "tests/test_audit.py", "tests/test_batch.py",
     "tests/test_reconcile.py", "tests/test_schema.py", "tests/native-summary.nu", "tests/native-ingest-policy.nu",
-    "tests/test_candidates.py", "tests/test_candidate_windows.py", "tests/native-candidates.nu", "tests/test_assignment.py", "tests/test_assignment_change.py", "tests/native-assignment.nu", "tests/native-assignment-change.nu",
+    "tests/test_candidates.py", "tests/test_candidate_windows.py", "tests/native-candidates.nu", "tests/test_assignment.py", "tests/test_assignment_change.py", "tests/native-assignment.nu", "tests/native-assignment-change.nu", "tests/native-closure-work.nu",
 )
 EXECUTABLE = {"bin/siftmark", "scripts/bootstrap-nu.sh"}
 
