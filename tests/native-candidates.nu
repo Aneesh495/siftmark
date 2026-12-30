@@ -54,4 +54,14 @@ def main [] {
     assert equal ($tick_fast | to json --raw) ($tick_ref | to json --raw)
     assert equal $tick_fast.examined_pairs 6724
     assert equal ($tick_fast.edges | length) 82
+
+    # Both axes can prune, but the sparse tick axis avoids most amount
+    # candidate checks; reverse the input order to exercise stable receipts.
+    let mixed_l = (1..96 | each {|i| {id: x currency: USD amount_minor: ($i mod 3) source: {clock: ($i * 100)}}})
+    let mixed_r = ($mixed_l | reverse | each {|row| $row | update source {ts: $row.source.clock}})
+    let mixed = (candidate-graph $mixed_l $mixed_r true any 0 9216 $tick_rule)
+    let mixed_ref = (candidate-graph $mixed_l $mixed_r true any 0 9216 $tick_rule --cartesian-reference)
+    assert equal ($mixed | to json --raw) ($mixed_ref | to json --raw)
+    assert equal ($mixed.edges | length) 96
+    assert equal $mixed.examined_pairs 9216
 }
